@@ -115,6 +115,7 @@ export default function RenewPlanModal() {
   const [payment, setPayment] = useState(null); // { reference, url, planId, amount }
   const [loadError, setLoadError] = useState(null);
   const [cancelledNotice, setCancelledNotice] = useState(false);
+  const [cancelError, setCancelError] = useState(false);
   const [result, setResult] = useState(null); // the lab after paying: { Plan, expiredAt }
   const timer = useRef(null);
   const tries = useRef(0);
@@ -138,6 +139,7 @@ export default function RenewPlanModal() {
     setPayment(null);
     setLoadError(null);
     setCancelledNotice(false);
+    setCancelError(false);
     setResult(null);
     (async () => {
       try {
@@ -239,6 +241,7 @@ export default function RenewPlanModal() {
       }
       if (!data?.url) throw new Error("no url");
       setCancelledNotice(false);
+      setCancelError(false);
       setPayment({ reference: data.reference, url: data.url, planId, amount: data.amount });
       setState("waiting");
       poll(data.reference);
@@ -249,32 +252,48 @@ export default function RenewPlanModal() {
     }
   };
 
-  // Cancel = close the checkout window and cancel the attempt on the server (it is never offered again).
-  // The server asks Wayl first: if the card went through just before, that payment is recorded instead.
+  // Cancel = close the checkout window and cancel the attempt on the server (its Wayl link is closed, so it
+  // can't be paid any more). The server asks Wayl first: if the card went through just before, that payment
+  // is recorded instead. Returns "cancelled" | "settled" | "failed" (the cancel itself didn't go through).
   const cancelPayment = async () => {
     stopPolling();
+    setCancelError(false);
     setState("cancelling");
     try {
       await ipcRenderer.invoke("close-payment-window");
     } catch (e) {}
     const reference = payment?.reference;
     if (reference) {
+      let r = null;
       try {
         const resp = await apiCall({
           method: "POST",
           pathname: `/payment/wayl/cancel/${encodeURIComponent(reference)}`,
           auth: true,
         });
-        const r = await resp.json().catch(() => null);
-        if (r?.status === "paid" || r?.status === "error") return settled(r);
+        r = resp.ok ? await resp.json().catch(() => null) : null;
       } catch (e) {
-        // offline: nothing was taken from this side; a payment that did go through still arrives by webhook
+        r = null; // offline
+      }
+      if (!useRenewPlan.getState().open) return "failed";
+      if (r?.status === "paid" || r?.status === "error") {
+        await settled(r);
+        return "settled";
+      }
+      // "failed" = Wayl had already closed the link: nothing was charged either.
+      if (r?.status !== "cancelled" && r?.status !== "failed") {
+        // Not cancelled on the server: say so, and keep watching the payment instead of pretending.
+        setCancelError(true);
+        setState("waiting");
+        poll(reference);
+        return "failed";
       }
     }
-    if (!useRenewPlan.getState().open) return;
+    if (!useRenewPlan.getState().open) return "cancelled";
     setPayment(null);
     setCancelledNotice(true);
     setState("choose");
+    return "cancelled";
   };
 
   const retry = () => {
@@ -288,8 +307,10 @@ export default function RenewPlanModal() {
   // checkout window open with nobody watching it.
   const onClose = async () => {
     if (state === "waiting" || state === "slow") {
-      await cancelPayment();
-      return close();
+      // Close only once it is really cancelled; a payment that went through, or a cancel that failed,
+      // stays on screen so the payer sees it.
+      if ((await cancelPayment()) === "cancelled") close();
+      return;
     }
     if (state === "cancelling" || state === "starting") return;
     close();
@@ -445,6 +466,9 @@ export default function RenewPlanModal() {
 
       {waiting && (
         <div>
+          {cancelError && (
+            <Alert className="mb-4" type="error" showIcon message={t("RP_CancelFailed")} />
+          )}
           {summary}
           {state === "waiting" ? (
             <div className="py-6 text-center">

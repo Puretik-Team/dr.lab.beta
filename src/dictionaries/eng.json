@@ -536,6 +536,7 @@
   "RP_WaitingShort": "Finish paying in the payment window.",
   "RP_OpenPayment": "Open payment page",
   "RP_PaidUntil": "Your subscription ends on {{date}}",
+  "RP_CancelFailed": "Couldn't cancel the payment. Check your internet connection and try again.",
   "RP_Cancelling": "Cancelling the payment…",
   "RP_Cancelled": "Payment cancelled — nothing was charged."
 }
