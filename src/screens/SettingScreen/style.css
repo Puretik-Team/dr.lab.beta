@@ -19,3 +19,13 @@
   overflow-wrap: break-word; 
 }
 
+
+/* Contact card rows (PopOverContent) */
+.contact-row {
+  transition: background-color 0.15s ease;
+}
+.contact-row:hover,
+.contact-row:focus-visible {
+  background-color: rgba(144, 83, 231, 0.08);
+  outline: none;
+}

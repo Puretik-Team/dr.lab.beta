@@ -20,6 +20,8 @@ const { visitToReportData } = require("../templates/reportData");
 const { normalizeTemplate, mergeLabInfo } = require("../templates/schema");
 const { LocalFileData } = require("get-file-object-from-local-path");
 const { sendWhatsApp } = require("./whatsapp");
+// In-app Wayl checkout window (ipcMain.handle("open-payment-window")).
+require("./paymentWindow");
 const nodemailer = require("nodemailer");
 
 // Windows builds don't bundle a Puppeteer Chromium (only sharp gets a

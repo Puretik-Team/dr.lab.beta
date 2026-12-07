@@ -27,3 +27,4 @@ out.rar
 /.yarn/install-state.gz
 /.yarn/cache
 /yarn.lock
+.DS_Store

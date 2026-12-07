@@ -28,6 +28,7 @@ import {
   EditOutlined,
 } from "@ant-design/icons";
 import { send } from "../../control/renderer";
+import { useRenewPlan } from "../../components/RenewPlanModal/store";
 import { useAppStore, useLanguage } from "../../libs/appStore";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
@@ -750,41 +751,68 @@ const SettingsScreen = () => {
                     </Tag>
                   </div>
 
-                  {planType === "FREE" && (
+                  {planType && planType !== "PAID" && (
+                    <>
                     <div
-                      className="mt-2 p-2 bg-gradient-to-r    rounded-lg"
+                      className="mt-2 rounded-xl p-4"
                       style={{ background: appColors.colorPrimaryHover }}
                     >
-                      <div className="flex justify-between items-center">
-                        <p className="text-sm font-medium">
-                          {t("WantToUpgrade")}
-                        </p>
-                        <Popover
-                          placement="right"
-                          title={
-                            <div className="text-center font-medium">
-                              {t("ContactUs")}
-                            </div>
-                          }
-                          content={
-                            <PopOverContent
-                              website={"https://www.puretik.com/ar"}
-                              email={"info@puretik.com"}
-                              phone={"07710553120"}
-                            />
-                          }
-                          trigger="click"
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="grid place-items-center rounded-lg shrink-0"
+                          style={{
+                            width: 40,
+                            height: 40,
+                            background: `${appColors.colorPrimary}1f`,
+                            color: appColors.colorPrimary,
+                            fontSize: 20,
+                          }}
                         >
-                          <Button
-                            type="primary"
-                            size="small"
-                            className="bg-blue-600 hover:bg-blue-700"
-                          >
-                            {t("UpgradeNow")}
-                          </Button>
-                        </Popover>
+                          <CrownFilled />
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="m-0 text-[15px] font-semibold">
+                            {planType === "FREE"
+                              ? t("WantToUpgrade")
+                              : t("RP_RenewTitle")}
+                          </p>
+                          <p className="m-0 mt-[2px] text-[13px] opacity-60">
+                            {planType === "FREE"
+                              ? t("RP_UpgradeDesc")
+                              : t("RP_RenewDesc")}
+                          </p>
+                        </div>
+                        <Button
+                          type="primary"
+                          onClick={() => useRenewPlan.getState().show()}
+                          style={{ borderRadius: 10, fontWeight: 600 }}
+                        >
+                          {planType === "FREE"
+                            ? t("UpgradeNow")
+                            : t("RP_RenewOnline")}
+                        </Button>
                       </div>
                     </div>
+                    {/* Other ways to pay: outside the online-payment box, as a quiet line under it. */}
+                    <div className="mt-3 px-1 text-[12px] opacity-60">
+                      {t("RP_OrContact")}{" "}
+                      <Popover
+                        placement="top"
+                        content={
+                          <PopOverContent
+                            website={"https://www.puretik.com/ar"}
+                            email={"info@puretik.com"}
+                            phone={"07710553120"}
+                          />
+                        }
+                        trigger="click"
+                      >
+                        <a style={{ textDecoration: "underline", cursor: "pointer" }}>
+                          {t("ContactUs")}
+                        </a>
+                      </Popover>
+                    </div>
+                    </>
                   )}
                 </div>
               </Card>

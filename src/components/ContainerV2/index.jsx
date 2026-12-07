@@ -31,6 +31,8 @@ import darkLogoName from "../../assets/dark-name.png";
 import lightLogoName from "../../assets/light-name.png";
 import { useNavigate, useLocation } from "react-router-dom";
 import DesignGateModal from "../DesignGateModal";
+import RenewPlanModal from "../RenewPlanModal";
+import { useRenewPlan } from "../RenewPlanModal/store";
 import PopOverContent from "../../screens/SettingScreen/PopOverContent";
 import { usePlan } from "../../hooks/usePlan";
 import dayjs from "dayjs";
@@ -296,7 +298,14 @@ const MainContainerV2 = ({ children }) => {
               className="sticky top-0 z-10"
               message={
                 <span>
-                  {t("SerialKeyWilBeExpiredSoon")}
+                  {t("SerialKeyWilBeExpiredSoon")}{" "}
+                  <a
+                    onClick={() => useRenewPlan.getState().show()}
+                    style={{ textDecoration: "underline", cursor: "pointer" }}
+                  >
+                    {t("RP_RenewOnline")}
+                  </a>
+                  {" · "}
                   <Popover
                     placement="bottom"
                     visible={isPopoverVisible}
@@ -375,11 +384,17 @@ const MainContainerV2 = ({ children }) => {
           <p className="block !mt-2 text-[#a5a5a5]">
             {t("SubscriptionAlertMsg")}{" "}
           </p>
+          <Button
+            className="mt-8"
+            type="primary"
+            size="large"
+            block
+            onClick={() => useRenewPlan.getState().show()}
+          >
+            {t("RP_RenewOnline")}
+          </Button>
           <Popover
-            // placement="top"
-            title={
-              <div className="text-center font-medium">{t("ContactUs")}</div>
-            }
+            placement="top"
             content={
               <PopOverContent
                 website={"https://www.puretik.com/ar"}
@@ -389,12 +404,14 @@ const MainContainerV2 = ({ children }) => {
             }
             trigger="click"
           >
-            <Button className="mt-8" size="large" block>
+            <Button className="mt-3" size="large" block>
               {t("ContactUs")}
             </Button>
           </Popover>
         </div>
       </Modal>
+      {/* After the lock modal so it stacks above it (also has a higher zIndex). */}
+      <RenewPlanModal />
     </Layout>
   );
 };

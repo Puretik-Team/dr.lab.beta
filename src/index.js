@@ -20,3 +20,9 @@ root.render(
     </Router>
   </React.StrictMode>
 );
+
+// Development only: when a hot reload re-runs this file, unmount the previous app first. Otherwise two
+// apps end up on the page, and the old one's modals (rendered straight into <body>) stay on screen.
+if (module.hot) {
+  module.hot.dispose(() => root.unmount());
+}
