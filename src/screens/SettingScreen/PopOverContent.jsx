@@ -23,25 +23,32 @@ const intl = (phone) => {
 // The "contact us" card shown in popovers across the app (upgrade, locked features, expired plan).
 // Each row opens the right app (WhatsApp, phone, mail, browser); the copy button copies the value.
 // `bare`: just the contact rows, full width, no logo header (for embedding inside another card).
-const PopOverContent = ({ website, email, phone, limitExceededMessage, bare }) => {
+const PopOverContent = ({
+  website,
+  email,
+  phone1,
+  phone2,
+  limitExceededMessage,
+  bare,
+}) => {
   const { t } = useTranslation();
   const { appTheme, appColors } = useAppTheme();
   const [copied, setCopied] = useState(null);
   const primary = appColors?.colorPrimary || "#9053E7";
 
+  // Both numbers (phone1, phone2): WhatsApp + call. The row opens WhatsApp; the copy button copies the number.
+  const phoneRow = (key, number) => ({
+    key,
+    icon: <WhatsAppOutlined />,
+    tint: primary,
+    label: `${t("CU_WhatsApp")} · ${t("CU_Call")}`,
+    value: number,
+    open: `https://wa.me/${intl(number)}`,
+  });
+
   const rows = [
-    // One phone number: the row opens WhatsApp; the small "call" pill beside it dials it. (Text, not a
-    // second icon: a phone icon next to the WhatsApp one reads as the same thing twice.)
-    phone && {
-      key: "phone",
-      icon: <WhatsAppOutlined />,
-      tint: "#25D366",
-      label: `${t("CU_WhatsApp")} · ${t("CU_Call")}`,
-      value: phone,
-      open: `https://wa.me/${intl(phone)}`,
-      noCopy: true,
-      actions: [{ key: "call", tint: primary, label: t("CU_Call"), open: `tel:+${intl(phone)}` }],
-    },
+    phone1 && phoneRow("phone1", phone1),
+    phone2 && intl(phone2) !== intl(phone1) && phoneRow("phone2", phone2),
     email && {
       key: "email",
       icon: <MailOutlined />,
@@ -122,27 +129,7 @@ const PopOverContent = ({ website, email, phone, limitExceededMessage, bare }) =
                 <bdi dir="ltr">{row.value}</bdi>
               </p>
             </div>
-            {row.actions?.map((a) => (
-              <span
-                key={a.key}
-                role="button"
-                tabIndex={0}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  shell.openExternal(a.open);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") return;
-                  e.stopPropagation();
-                  shell.openExternal(a.open);
-                }}
-                className="shrink-0 rounded-full px-3 py-1 text-[12px] font-medium cursor-pointer transition-opacity hover:opacity-80"
-                style={{ background: `${a.tint}1f`, color: a.tint }}
-              >
-                {a.label}
-              </span>
-            ))}
-            {!row.noCopy && (
+            {(
               <span
                 role="button"
                 aria-label={t("CU_Copy")}

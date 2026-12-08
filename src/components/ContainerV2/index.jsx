@@ -315,7 +315,8 @@ const MainContainerV2 = ({ children }) => {
                       <PopOverContent
                         website={"https://www.puretik.com/ar"}
                         email={"info@puretik.com"}
-                        phone={"07710553120"}
+                        phone1={"07710553120"}
+                        phone2={"07878111651"}
                       />
                     }
                   >
@@ -348,7 +349,8 @@ const MainContainerV2 = ({ children }) => {
                     <PopOverContent
                       website={"https://www.puretik.com/ar"}
                       email={"info@puretik.com"}
-                      phone={"07710553120"}
+                      phone1={"07710553120"}
+                      phone2={"07878111651"}
                     />
                   }
                 >
@@ -399,7 +401,8 @@ const MainContainerV2 = ({ children }) => {
               <PopOverContent
                 website={"https://www.puretik.com/ar"}
                 email={"info@puretik.com"}
-                phone={"07710553120"}
+                phone1={"07710553120"}
+                phone2={"07878111651"}
               />
             }
             trigger="click"

@@ -572,7 +572,8 @@ export const PureTable = ({
                   <PopOverContent
                     website={"https://www.puretik.com/ar"}
                     email={"puretik@gmail.com"}
-                    phone={"07710553120"}
+                    phone1={"07710553120"}
+                    phone2={"07878111651"}
                   />
                 ) : (
                   whatsapContnet(record)

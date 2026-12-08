@@ -8,9 +8,12 @@ import {
   GlobalOutlined,
   ExportOutlined,
   LoadingOutlined,
+  CheckOutlined,
+  CrownFilled,
   CrownOutlined,
   CustomerServiceOutlined,
   LockOutlined,
+  PlusCircleOutlined,
   SafetyCertificateFilled,
 } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
@@ -35,7 +38,12 @@ const { shell, ipcRenderer } = window.require("electron");
 // Mounted once in ContainerV2; open it from anywhere with useRenewPlan.getState().show() (./store.js).
 
 // Shown when online payment is unavailable (same details as the app's other "contact us" cards).
-const CONTACT = { website: "https://www.puretik.com/ar", email: "info@puretik.com", phone: "07710553120" };
+const CONTACT = {
+  website: "https://www.puretik.com/ar",
+  email: "info@puretik.com",
+  phone1: "07710553120",
+  phone2: "07878111651",
+};
 
 const POLL_EVERY = 4000;
 // The link lives an hour; after ~10 minutes of no answer we stop asking and say it's still processing.
@@ -163,6 +171,7 @@ export default function RenewPlanModal() {
   const [state, setState] = useState("loading");
   const [plans, setPlans] = useState([]);
   const [currentPlanId, setCurrentPlanId] = useState(null);
+  const [current, setCurrent] = useState(null); // the lab now: { expiredAt, Plan }
   const [planId, setPlanId] = useState(null);
   const [payment, setPayment] = useState(null); // { reference, url, planId, amount }
   const [loadError, setLoadError] = useState(null);
@@ -201,6 +210,7 @@ export default function RenewPlanModal() {
         const list = data?.plans || [];
         setPlans(list);
         setCurrentPlanId(data?.client?.planId ?? null);
+        setCurrent(data?.client || null);
         if (data?.client?.Plan?.type === "PAID") return setState("owned");
         const current = list.find((p) => p.id === data?.client?.planId);
         setPlanId((current || list[0])?.id ?? null);
@@ -482,14 +492,38 @@ export default function RenewPlanModal() {
           {t("RP_Done")}
         </Button>
       );
+    const fullDone = state === "paid" && (result?.Plan?.type || paying?.type) === "PAID";
     return (
-      <Button type="primary" size="large" block onClick={close}>
-        {t("RP_Done")}
+      <Button
+        type="primary"
+        size="large"
+        block
+        onClick={close}
+        style={fullDone ? { height: 48, borderRadius: 12, fontWeight: 600 } : undefined}
+      >
+        {t(fullDone ? "RP_StartUsing" : "RP_Done")}
       </Button>
     );
   };
 
   const paidFull = (result?.Plan?.type || paying?.type) === "PAID";
+
+  // Same rule as the server (helper/payments.js): a subscription still running gets the month added to
+  // its end date; otherwise the month starts today.
+  const fmt = (d) => dayjs(d).format("YYYY/MM/DD");
+  const running =
+    current?.Plan?.type === "SUBSCRIPTION" &&
+    current?.expiredAt &&
+    dayjs(current.expiredAt).isAfter(dayjs());
+  const stackNote =
+    selected?.type === "SUBSCRIPTION"
+      ? running
+        ? t("RP_StackNote", {
+            from: fmt(current.expiredAt),
+            to: fmt(dayjs(current.expiredAt).add(1, "month")),
+          })
+        : t("RP_StartNote", { to: fmt(dayjs().add(1, "month")) })
+      : null;
 
   return (
     <Modal
@@ -541,7 +575,13 @@ export default function RenewPlanModal() {
             className="rounded-2xl p-2"
             style={{ border: `1px solid ${appColors.colorBorder}` }}
           >
-            <PopOverContent bare website={CONTACT.website} email={CONTACT.email} phone={CONTACT.phone} />
+            <PopOverContent
+              bare
+              website={CONTACT.website}
+              email={CONTACT.email}
+              phone1={CONTACT.phone1}
+              phone2={CONTACT.phone2}
+            />
           </div>
         </div>
       )}
@@ -575,6 +615,15 @@ export default function RenewPlanModal() {
               />
             ))}
           </div>
+          {stackNote && (
+            // Subscriptions add up: say exactly what this payment does to the end date.
+            <div
+              className="mt-3 flex items-start gap-2 px-1 text-[15px] leading-relaxed"
+            >
+              <PlusCircleOutlined style={{ color: appColors.colorPrimary, fontSize: 18, marginTop: 4 }} />
+              <span>{stackNote}</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -618,7 +667,49 @@ export default function RenewPlanModal() {
         </div>
       )}
 
-      {state === "paid" && (
+      {state === "paid" && paidFull && (
+        // The full system, bought once: a small celebration, what it means, and what was paid.
+        <div className="text-center pt-2 pb-2">
+          <div className="relative inline-grid place-items-center" style={{ width: 112, height: 112 }}>
+            <span
+              className="absolute inset-0 rounded-full"
+              style={{ background: `${appColors.colorPrimary}14` }}
+            />
+            <span
+              className="relative grid place-items-center rounded-full"
+              style={{
+                width: 84,
+                height: 84,
+                background: "linear-gradient(135deg, #53359A 0%, #7444C9 55%, #9B6BF0 100%)",
+                boxShadow: "0 10px 30px rgba(116, 68, 201, 0.35)",
+              }}
+            >
+              <CrownFilled style={{ fontSize: 38, color: "#FFD166" }} />
+            </span>
+          </div>
+          <p className="mt-5 mb-0 text-[22px] font-bold">{t("RP_PaidFullTitle")}</p>
+          <p className="mt-2 mb-0 text-[15px] leading-relaxed" style={{ opacity: 0.7 }}>
+            {t("RP_PaidFullDesc")}
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            {["RP_PerkForever", "RP_PerkAll", "RP_PerkOnce"].map((k) => (
+              <span
+                key={k}
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[13px] font-medium"
+                style={{ background: `${appColors.colorPrimary}14`, color: appColors.colorPrimary }}
+              >
+                <CheckOutlined /> {t(k)}
+              </span>
+            ))}
+          </div>
+          {(payment?.amount ?? paying?.price) ? (
+            <p className="mt-5 mb-0 text-[13px]" style={{ opacity: 0.6 }}>
+              {t("RP_PaidAmount")}: {price(payment?.amount ?? paying?.price)} {t("RP_Currency")}
+            </p>
+          ) : null}
+        </div>
+      )}
+      {state === "paid" && !paidFull && (
         <Result
           status="success"
           icon={

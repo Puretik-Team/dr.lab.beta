@@ -76,7 +76,7 @@ function LogoTile({ selected, onClick, children, label, locked }) {
   return (
     <Popover
       placement="top"
-      content={<PopOverContent website={"https://www.puretik.com/ar"} email={"puretik@gmail.com"} phone={"07710553120"} limitExceededMessage={t("SD_LockedDesign")} />}
+      content={<PopOverContent website={"https://www.puretik.com/ar"} email={"puretik@gmail.com"} phone1={"07710553120"} phone2={"07878111651"} limitExceededMessage={t("SD_LockedDesign")} />}
     >
       {tile}
     </Popover>
@@ -148,7 +148,7 @@ function DesignCard({ design, settings, selected, onClick, label, mirror, freeBa
     return (
       <Popover
         placement="top"
-        content={<PopOverContent website={"https://www.puretik.com/ar"} email={"puretik@gmail.com"} phone={"07710553120"} limitExceededMessage={tr("SD_LockedDesign")} />}
+        content={<PopOverContent website={"https://www.puretik.com/ar"} email={"puretik@gmail.com"} phone1={"07710553120"} phone2={"07878111651"} limitExceededMessage={tr("SD_LockedDesign")} />}
       >
         {card}
       </Popover>
@@ -573,7 +573,7 @@ export default function SimpleDesigner({ activeKind, onActivated, noSelection = 
                 <Popover
                   key={c.id}
                   placement="top"
-                  content={<PopOverContent website={"https://www.puretik.com/ar"} email={"puretik@gmail.com"} phone={"07710553120"} limitExceededMessage={t("SD_LockedDesign")} />}
+                  content={<PopOverContent website={"https://www.puretik.com/ar"} email={"puretik@gmail.com"} phone1={"07710553120"} phone2={"07878111651"} limitExceededMessage={t("SD_LockedDesign")} />}
                 >
                   {swatch}
                 </Popover>
