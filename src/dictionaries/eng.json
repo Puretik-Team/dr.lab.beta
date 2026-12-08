@@ -510,6 +510,8 @@
   "RP_Paid": "Payment received — your subscription is renewed for a month",
   "RP_Failed": "The payment wasn't completed and nothing was charged. You can try again.",
   "RP_Error": "We received your payment, but activating your plan was delayed — our team will complete it.",
+  "RP_OwnedAlreadyTitle": "You already own the full version",
+  "RP_OwnedAlready": "This payment wasn't added to your account because you already own the full version. Our team will contact you.",
   "RP_Slow": "Still waiting for the payment to be confirmed. If you paid, your account will update within a few minutes.",
   "RP_StartError": "Couldn't open the payment page, try again shortly",
   "RP_StillOpen": "Your previous payment is still open, try again in a minute.",

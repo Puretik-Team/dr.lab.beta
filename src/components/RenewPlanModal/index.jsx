@@ -170,7 +170,7 @@ export default function RenewPlanModal() {
   const { initUser } = usePlan();
   const { appColors } = useAppTheme();
 
-  // loading | choose | unavailable | owned | ownerOnly | starting | waiting | slow | cancelling | paid | failed | error
+  // loading | choose | unavailable | owned | ownerOnly | ownedAlready | starting | waiting | slow | cancelling | paid | failed | error
   const [state, setState] = useState("loading");
   const [plans, setPlans] = useState([]);
   const [currentPlanId, setCurrentPlanId] = useState(null);
@@ -749,6 +749,15 @@ export default function RenewPlanModal() {
       )}
       {state === "failed" && <Result status="error" title={t("RP_Failed")} />}
       {state === "error" && <Result status="warning" title={t("RP_Error")} />}
+      {state === "ownedAlready" && (
+        // Paid after the lab already owned the full version: nothing was added, the team follows up.
+        <Result
+          status="info"
+          icon={<CrownOutlined style={{ color: appColors.colorPrimary }} />}
+          title={t("RP_OwnedAlreadyTitle")}
+          subTitle={t("RP_OwnedAlready")}
+        />
+      )}
     </Modal>
   );
 }
