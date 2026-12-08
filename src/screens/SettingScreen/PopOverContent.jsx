@@ -22,7 +22,8 @@ const intl = (phone) => {
 
 // The "contact us" card shown in popovers across the app (upgrade, locked features, expired plan).
 // Each row opens the right app (WhatsApp, phone, mail, browser); the copy button copies the value.
-const PopOverContent = ({ website, email, phone, limitExceededMessage }) => {
+// `bare`: just the contact rows, full width, no logo header (for embedding inside another card).
+const PopOverContent = ({ website, email, phone, limitExceededMessage, bare }) => {
   const { t } = useTranslation();
   const { appTheme, appColors } = useAppTheme();
   const [copied, setCopied] = useState(null);
@@ -67,7 +68,8 @@ const PopOverContent = ({ website, email, phone, limitExceededMessage }) => {
   };
 
   return (
-    <div className="w-[280px]">
+    <div className={bare ? "w-full" : "w-[280px]"}>
+      {!bare && (
       <div
         className="flex items-center gap-3 pb-3 mb-2 border-b"
         style={{ borderColor: appColors?.colorBorder }}
@@ -82,6 +84,7 @@ const PopOverContent = ({ website, email, phone, limitExceededMessage }) => {
           <p className="m-0 text-[12px] opacity-60">{t("CU_Subtitle")}</p>
         </div>
       </div>
+      )}
 
       {limitExceededMessage && (
         <div className="mb-2 rounded-lg px-3 py-2 text-[13px] font-medium text-red-500 bg-red-50">

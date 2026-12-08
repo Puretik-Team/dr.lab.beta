@@ -774,13 +774,14 @@ const SettingsScreen = () => {
                           <p className="m-0 text-[15px] font-semibold">
                             {planType === "FREE"
                               ? t("WantToUpgrade")
-                              : t("RP_RenewTitle")}
-                          </p>
-                          <p className="m-0 mt-[2px] text-[13px] opacity-60">
-                            {planType === "FREE"
-                              ? t("RP_UpgradeDesc")
                               : t("RP_RenewDesc")}
                           </p>
+                          {/* Subscription: the title says it all ("subscribe now"), no subtitle. */}
+                          {planType === "FREE" && (
+                            <p className="m-0 mt-[2px] text-[13px] opacity-60">
+                              {t("RP_UpgradeDesc")}
+                            </p>
+                          )}
                         </div>
                         <Button
                           type="primary"

@@ -1,14 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Button, Modal, Result, Spin } from "antd";
+import { Alert, Button, Modal, Result, Spin, Tooltip } from "antd";
 import {
   CalendarOutlined,
   CheckCircleFilled,
+  CloseCircleOutlined,
+  CloseOutlined,
+  GlobalOutlined,
+  ExportOutlined,
+  LoadingOutlined,
   CrownOutlined,
+  CustomerServiceOutlined,
   LockOutlined,
   SafetyCertificateFilled,
 } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { useRenewPlan } from "./store";
+import PopOverContent from "../../screens/SettingScreen/PopOverContent";
 import { apiCall } from "../../libs/api";
 import { usePlan } from "../../hooks/usePlan";
 import { useAppTheme } from "../../hooks/useAppThem";
@@ -27,6 +34,9 @@ const { shell, ipcRenderer } = window.require("electron");
 // SUBSCRIPTION = one month per payment. PAID = the full system, paid once, no expiry.
 // Mounted once in ContainerV2; open it from anywhere with useRenewPlan.getState().show() (./store.js).
 
+// Shown when online payment is unavailable (same details as the app's other "contact us" cards).
+const CONTACT = { website: "https://www.puretik.com/ar", email: "info@puretik.com", phone: "07710553120" };
+
 const POLL_EVERY = 4000;
 // The link lives an hour; after ~10 minutes of no answer we stop asking and say it's still processing.
 const POLL_TRIES = 150;
@@ -39,10 +49,52 @@ const PLAN_VIEW = {
   PAID: { icon: CrownOutlined, name: "RP_PlanPaid", desc: "RP_PlanPaidDesc", per: "RP_OneTime" },
 };
 
-function PlanCard({ plan, selected, current, disabled, onSelect, colors, t }) {
+// `single`: the only plan on offer, so it is shown as a summary, not as a choice (no radio / check).
+function PlanCard({ plan, selected, current, disabled, onSelect, colors, t, single }) {
   const view = PLAN_VIEW[plan.type] || PLAN_VIEW.SUBSCRIPTION;
   const Icon = view.icon;
   const primary = colors.colorPrimary;
+
+  // The only plan on offer: one compact row (icon · name · price), nothing to choose.
+  if (single)
+    return (
+      <div
+        className="flex items-center gap-4 rounded-2xl px-5 py-4"
+        style={{ background: colors.colorPrimaryHover, border: `1px solid ${primary}33` }}
+      >
+        <span
+          className="grid place-items-center rounded-xl shrink-0"
+          style={{ width: 48, height: 48, background: `${primary}1f`, color: primary, fontSize: 22 }}
+        >
+          <Icon />
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <b className="text-[16px]" style={{ color: colors.colorText }}>
+              {t(view.name)}
+            </b>
+            {current && (
+              <span
+                className="text-[11px] px-2 py-[1px] rounded-full"
+                style={{ background: `${primary}1f`, color: primary }}
+              >
+                {t("RP_Current")}
+              </span>
+            )}
+          </div>
+          <p className="m-0 mt-1 text-[13px] opacity-60" style={{ color: colors.colorText }}>
+            {t(view.desc)}
+          </p>
+        </div>
+        <div className="shrink-0 text-end" style={{ color: colors.colorText }}>
+          <div className="text-[24px] font-bold leading-none tracking-tight">{price(plan.price)}</div>
+          <div className="mt-1 text-[12px] opacity-60">
+            {t("RP_Currency")} · {t(view.per)}
+          </div>
+        </div>
+      </div>
+    );
+
   return (
     <button
       type="button"
@@ -369,19 +421,46 @@ export default function RenewPlanModal() {
       );
     if (waiting)
       return (
-        <div className="flex flex-col gap-1">
+        <div>
+          {/* One clear main action… */}
           {state === "slow" ? (
-            <Button type="primary" size="large" block onClick={() => checkNow()}>
+            <Button type="primary" size="large" block onClick={() => checkNow()} style={{ height: 48, borderRadius: 12, fontWeight: 600 }}>
               {t("RP_CheckNow")}
             </Button>
           ) : (
-            <Button size="large" block onClick={() => openCheckout(payment?.url, payment?.reference)}>
+            <Button
+              type="primary"
+              size="large"
+              block
+              icon={<ExportOutlined />}
+              onClick={() => openCheckout(payment?.url, payment?.reference)}
+              style={{ height: 48, borderRadius: 12, fontWeight: 600 }}
+            >
               {t("RP_OpenPayment")}
             </Button>
           )}
-          <Button size="large" block type="text" danger onClick={cancelPayment}>
-            {t("RP_CancelPayment")}
-          </Button>
+          {/* …then the way out and the fallback, side by side, each half the width. */}
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <Button
+              size="large"
+              type="text"
+              danger
+              icon={<CloseCircleOutlined />}
+              onClick={cancelPayment}
+              style={{ height: 44, borderRadius: 12, fontWeight: 500 }}
+            >
+              {t("RP_CancelPayment")}
+            </Button>
+            <Button
+              size="large"
+              type="text"
+              icon={<GlobalOutlined />}
+              onClick={() => payment?.url && shell.openExternal(payment.url)}
+              style={{ height: 44, borderRadius: 12, fontWeight: 500 }}
+            >
+              {t("RP_OpenInBrowserShort")}
+            </Button>
+          </div>
         </div>
       );
     if (state === "failed")
@@ -396,6 +475,13 @@ export default function RenewPlanModal() {
         </div>
       );
     if (state === "loading" || state === "cancelling") return null;
+    // Unavailable: the contact rows are the way forward, so closing is only a quiet secondary button.
+    if (state === "unavailable")
+      return (
+        <Button size="large" block onClick={close} style={{ height: 44, borderRadius: 12 }}>
+          {t("RP_Done")}
+        </Button>
+      );
     return (
       <Button type="primary" size="large" block onClick={close}>
         {t("RP_Done")}
@@ -410,8 +496,15 @@ export default function RenewPlanModal() {
       open={open}
       onCancel={onClose}
       closable={state !== "cancelling" && state !== "starting"}
+      closeIcon={
+        waiting ? (
+          <Tooltip title={t("RP_CancelPayment")}>
+            <CloseOutlined />
+          </Tooltip>
+        ) : undefined
+      }
       centered
-      width={choosing ? 620 : 460}
+      width={560}
       zIndex={1100}
       maskClosable={false}
       keyboard={state !== "cancelling"}
@@ -420,7 +513,7 @@ export default function RenewPlanModal() {
     >
       <div className="mb-5">
         <h2 className="m-0 text-[20px] font-bold">{t("RP_Title")}</h2>
-        {choosing && <p className="mt-1 mb-0 opacity-70">{t("RP_Subtitle")}</p>}
+        {choosing && plans.length > 1 && <p className="mt-1 mb-0 opacity-70">{t("RP_Subtitle")}</p>}
       </div>
 
       {state === "loading" && (
@@ -430,7 +523,27 @@ export default function RenewPlanModal() {
       )}
 
       {state === "unavailable" && (
-        <Alert type="info" showIcon message={loadError || t("RP_Unavailable")} />
+        // Online payment is off (or unreachable): say so plainly and put the ways to reach us right here.
+        <div>
+          <div className="text-center pb-4">
+            <span
+              className="inline-grid place-items-center rounded-full"
+              style={{ width: 64, height: 64, background: `${appColors.colorPrimary}1a` }}
+            >
+              <CustomerServiceOutlined style={{ fontSize: 28, color: appColors.colorPrimary }} />
+            </span>
+            <p className="mt-4 mb-0 text-[17px] font-semibold">{t("RP_UnavailableTitle")}</p>
+            <p className="mt-1 mb-0 text-[14px] leading-relaxed" style={{ opacity: 0.7 }}>
+              {loadError || t("RP_Unavailable")}
+            </p>
+          </div>
+          <div
+            className="rounded-2xl p-2"
+            style={{ border: `1px solid ${appColors.colorBorder}` }}
+          >
+            <PopOverContent bare website={CONTACT.website} email={CONTACT.email} phone={CONTACT.phone} />
+          </div>
+        </div>
       )}
 
       {state === "owned" && (
@@ -458,6 +571,7 @@ export default function RenewPlanModal() {
                 onSelect={() => setPlanId(p.id)}
                 colors={appColors}
                 t={t}
+                single={plans.length === 1}
               />
             ))}
           </div>
@@ -469,21 +583,30 @@ export default function RenewPlanModal() {
           {cancelError && (
             <Alert className="mb-4" type="error" showIcon message={t("RP_CancelFailed")} />
           )}
-          {summary}
           {state === "waiting" ? (
-            <div className="py-6 text-center">
-              <Spin size="large" />
-              <p className="mt-5 mb-0 leading-relaxed">{t("RP_WaitingShort")}</p>
-              <a
-                className="inline-block mt-3 text-[12px] opacity-70"
-                style={{ textDecoration: "underline", cursor: "pointer" }}
-                onClick={() => payment?.url && shell.openExternal(payment.url)}
+            // The status, in one place: what is happening, what it is for, and that nothing else is needed.
+            <div className="pt-2 pb-4 text-center">
+              <span
+                className="inline-grid place-items-center rounded-full"
+                style={{ width: 64, height: 64, background: `${appColors.colorPrimary}1a` }}
               >
-                {t("RP_OpenInBrowser")}
-              </a>
+                <LoadingOutlined spin style={{ fontSize: 28, color: appColors.colorPrimary }} />
+              </span>
+              <p className="mt-4 mb-0 text-[17px] font-semibold">{t("RP_WaitingTitle")}</p>
+              {paying && (
+                <p className="mt-1 mb-0 text-[14px]">
+                  {t(view.name)} · <b>{price(payment?.amount ?? paying.price)} {t("RP_Currency")}</b>
+                </p>
+              )}
+              <p className="mt-3 mb-0 text-[13px] leading-relaxed" style={{ opacity: 0.7 }}>
+                {t("RP_AutoDetect")}
+              </p>
             </div>
           ) : (
-            <Alert type="warning" showIcon message={t("RP_Slow")} />
+            <>
+              {summary}
+              <Alert type="warning" showIcon message={t("RP_Slow")} />
+            </>
           )}
         </div>
       )}
