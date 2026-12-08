@@ -14,6 +14,9 @@ const usePlanState = create((set) => ({
   whatsappLimit: null,
   registerAt: null,
   subscriptionExpire: null,
+  // Show any renew / upgrade button? The server decides (owner of a lab without the full version).
+  canRenew: false,
+  setCanRenew: (canRenew) => set({ canRenew }),
   setPlanType: (planType) => set({ planType }),
   setPrintLimit: (printLimit) => set({ printLimit }),
   setWhatsappLimit: (whatsappLimit) => set({ whatsappLimit }),
@@ -28,6 +31,8 @@ export const usePlan = () => {
     whatsappLimit,
     registerAt,
     subscriptionExpire,
+    canRenew,
+    setCanRenew,
     setPlanType,
     setPrintLimit,
     setWhatsappLimit,
@@ -102,8 +107,9 @@ export const usePlan = () => {
   };
 
   const updateData = (userInfo) => {
-    let { Plan, balance, whatsappMsgPrice, expiredAt, createdAt } =
+    let { Plan, balance, whatsappMsgPrice, expiredAt, createdAt, canRenew } =
       JSON.parse(userInfo) || {};
+    setCanRenew(canRenew === true);
     setPlanType(Plan?.type);
     setPrintLimit(Plan?.printLimit);
     setSubscriptionExpire(expiredAt);
@@ -249,6 +255,7 @@ export const usePlan = () => {
 
   return {
     planType,
+    canRenew,
     printLimit,
     whatsappLimit,
     subscriptionExpire,

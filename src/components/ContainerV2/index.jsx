@@ -55,7 +55,7 @@ const MainContainerV2 = ({ children }) => {
   const location = useLocation();
   const { t, i18n } = useTranslation(); // Use useTranslation to get the current language
   const { setIsLogin } = useAppStore();
-  const { subscriptionExpire, planType } = usePlan();
+  const { subscriptionExpire, planType, canRenew } = usePlan();
   const { appTheme, appColors, changeAppTheme } = useAppTheme();
 
   const {
@@ -299,13 +299,17 @@ const MainContainerV2 = ({ children }) => {
               message={
                 <span>
                   {t("SerialKeyWilBeExpiredSoon")}{" "}
-                  <a
-                    onClick={() => useRenewPlan.getState().show()}
-                    style={{ textDecoration: "underline", cursor: "pointer" }}
-                  >
-                    {t("RP_RenewOnline")}
-                  </a>
-                  {" · "}
+                  {canRenew && (
+                    <>
+                      <a
+                        onClick={() => useRenewPlan.getState().show()}
+                        style={{ textDecoration: "underline", cursor: "pointer" }}
+                      >
+                        {t("RP_RenewOnline")}
+                      </a>
+                      {" · "}
+                    </>
+                  )}
                   <Popover
                     placement="bottom"
                     visible={isPopoverVisible}
@@ -386,15 +390,17 @@ const MainContainerV2 = ({ children }) => {
           <p className="block !mt-2 text-[#a5a5a5]">
             {t("SubscriptionAlertMsg")}{" "}
           </p>
-          <Button
-            className="mt-8"
-            type="primary"
-            size="large"
-            block
-            onClick={() => useRenewPlan.getState().show()}
-          >
-            {t("RP_RenewOnline")}
-          </Button>
+          {canRenew && (
+            <Button
+              className="mt-8"
+              type="primary"
+              size="large"
+              block
+              onClick={() => useRenewPlan.getState().show()}
+            >
+              {t("RP_RenewOnline")}
+            </Button>
+          )}
           <Popover
             placement="top"
             content={

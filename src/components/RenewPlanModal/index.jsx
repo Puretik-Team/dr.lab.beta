@@ -161,6 +161,9 @@ function PlanCard({ plan, selected, current, disabled, onSelect, colors, t, sing
   );
 }
 
+/** Screens the server can send for the plans step (GET /payment/plans → screen). */
+const SCREENS = ["choose", "owned", "ownerOnly", "unavailable"];
+
 export default function RenewPlanModal() {
   const { t } = useTranslation();
   const { open, close } = useRenewPlan();
@@ -178,6 +181,7 @@ export default function RenewPlanModal() {
   const [cancelledNotice, setCancelledNotice] = useState(false);
   const [cancelError, setCancelError] = useState(false);
   const [result, setResult] = useState(null); // the lab after paying: { Plan, expiredAt }
+  const [paidFull, setPaidFull] = useState(false); // the server said: the full system was bought
   const timer = useRef(null);
   const tries = useRef(0);
   const stateRef = useRef(state);
@@ -202,21 +206,18 @@ export default function RenewPlanModal() {
     setCancelledNotice(false);
     setCancelError(false);
     setResult(null);
+    setPaidFull(false);
     (async () => {
       try {
         const resp = await apiCall({ pathname: "/payment/plans", auth: true });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data?.error);
-        const list = data?.plans || [];
-        setPlans(list);
+        // The server decides what to show (choose | owned | ownerOnly | unavailable) and what to offer.
+        setPlans(data?.plans || []);
         setCurrentPlanId(data?.client?.planId ?? null);
         setCurrent(data?.client || null);
-        if (data?.client?.Plan?.type === "PAID") return setState("owned");
-        // Only the lab's owner pays (the server enforces it too).
-        if (data?.canPay === false) return setState("ownerOnly");
-        const current = list.find((p) => p.id === data?.client?.planId);
-        setPlanId((current || list[0])?.id ?? null);
-        setState(data?.enabled && list.length ? "choose" : "unavailable");
+        setPlanId(data?.selectedPlanId ?? null);
+        setState(SCREENS.includes(data?.screen) ? data.screen : "unavailable");
       } catch (e) {
         setLoadError(t("SomethingWentWrong"));
         setState("unavailable");
@@ -239,14 +240,17 @@ export default function RenewPlanModal() {
     }
   };
 
-  const isFinal = (s) => s === "paid" || s === "failed" || s === "error";
+  /** The server says whether a payment is done (paid, failed or error) — the app never decides it. */
+  const isFinal = (r) => r?.final === true;
 
+  // The server's screen: paidMonthly / paidFull → "paid" (and which one), failed, error.
   const settled = async (r) => {
     stopPolling();
     if (r?.client) setResult(r.client);
-    setState(r.status);
-    // Pull the new plan / expiry into the app (also lifts the "subscription expired" lock).
-    if (r.status === "paid" || r.status === "error") await initUser();
+    setPaidFull(r.screen === "paidFull");
+    setState(r.screen === "paidMonthly" || r.screen === "paidFull" ? "paid" : r.screen);
+    // Pull the new plan / expiry from the server (also lifts the "subscription expired" lock).
+    await initUser();
   };
 
   const poll = (reference) => {
@@ -258,7 +262,7 @@ export default function RenewPlanModal() {
       if (!useRenewPlan.getState().open) return;
       const now = stateRef.current;
       if (now !== "waiting" && now !== "slow") return; // cancelled meanwhile
-      if (isFinal(r?.status)) return settled(r);
+      if (isFinal(r)) return settled(r);
       if (tries.current >= POLL_TRIES) return setState("slow");
       timer.current = setTimeout(tick, POLL_EVERY);
     };
@@ -268,7 +272,7 @@ export default function RenewPlanModal() {
   const checkNow = async (reference = payment?.reference) => {
     if (!reference) return;
     const r = await check(reference);
-    if (isFinal(r?.status)) settled(r);
+    if (isFinal(r)) settled(r);
     else if (stateRef.current === "slow") poll(reference);
   };
 
@@ -297,11 +301,11 @@ export default function RenewPlanModal() {
         auth: true,
       });
       const data = await resp.json();
-      if (!resp.ok) throw Object.assign(new Error(data?.error), { code: data?.code });
+      if (!resp.ok) throw Object.assign(new Error(data?.error), { code: data?.code, screen: data?.screen });
       // An earlier attempt went through after all: show that instead of charging again.
       if (data?.alreadyPaid) {
         const r = await check(data.reference);
-        if (isFinal(r?.status)) return settled(r);
+        if (isFinal(r)) return settled(r);
         // Couldn't confirm it just now: don't claim it's paid — wait on it like any payment.
         setPayment({ reference: data.reference, url: null, planId, amount: null });
         setState("slow");
@@ -315,13 +319,12 @@ export default function RenewPlanModal() {
       poll(data.reference);
       openCheckout(data.url, data.reference);
     } catch (e) {
-      // Owns the full system (bought or set meanwhile): nothing to pay — show that, and refresh the app.
-      if (e?.code === "OWNS_FULL") {
-        setState("owned");
+      // The server refused with a screen of its own (owned, ownerOnly): show it, and refresh the app.
+      if (SCREENS.includes(e?.screen)) {
+        setState(e.screen);
         initUser();
         return;
       }
-      if (e?.code === "OWNER_ONLY") return setState("ownerOnly");
       // An earlier link couldn't be closed yet: a new one could be paid twice, so the server refused.
       setLoadError(t(e?.code === "STILL_OPEN" ? "RP_StillOpen" : "RP_StartError"));
       setState("choose");
@@ -352,12 +355,11 @@ export default function RenewPlanModal() {
         r = null; // offline
       }
       if (!useRenewPlan.getState().open) return "failed";
-      if (r?.status === "paid" || r?.status === "error") {
+      if (isFinal(r)) {
         await settled(r);
         return "settled";
       }
-      // "failed" = Wayl had already closed the link: nothing was charged either.
-      if (r?.status !== "cancelled" && r?.status !== "failed") {
+      if (r?.screen !== "cancelled") {
         // Not cancelled on the server: say so, and keep watching the payment instead of pretending.
         setCancelError(true);
         setState("waiting");
@@ -506,7 +508,7 @@ export default function RenewPlanModal() {
           {t("RP_Done")}
         </Button>
       );
-    const fullDone = state === "paid" && (result?.Plan?.type || paying?.type) === "PAID";
+    const fullDone = state === "paid" && paidFull;
     return (
       <Button
         type="primary"
@@ -520,13 +522,12 @@ export default function RenewPlanModal() {
     );
   };
 
-  const paidFull = (result?.Plan?.type || paying?.type) === "PAID";
 
   // The dates come from the server (the same rule it renews with): from = the running subscription's end
   // date the month is added to, or null when the month starts today.
   const fmt = (d) => dayjs(d).format("YYYY/MM/DD");
   const stackNote =
-    selected?.type === "SUBSCRIPTION" && selected?.until
+    selected?.until
       ? selected.from
         ? t("RP_StackNote", { from: fmt(selected.from), to: fmt(selected.until) })
         : t("RP_StartNote", { to: fmt(selected.until) })

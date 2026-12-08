@@ -124,7 +124,7 @@ const SettingsScreen = () => {
     }
   };
 
-  const { getPrintUsed, printLimit, subscriptionExpire, registerAt, planType } =
+  const { getPrintUsed, printLimit, subscriptionExpire, registerAt, planType, canRenew } =
     usePlan();
 
   const { t } = useTranslation();
@@ -751,7 +751,7 @@ const SettingsScreen = () => {
                     </Tag>
                   </div>
 
-                  {isOwner && planType && planType !== "PAID" && (
+                  {canRenew && (
                     <>
                     <div
                       className="mt-2 rounded-xl p-4"
