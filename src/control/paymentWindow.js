@@ -98,10 +98,39 @@ ipcMain.handle("open-payment-window", async (event, url) => {
     win.webContents.on("will-navigate", onNavigate);
     win.webContents.on("will-redirect", onNavigate);
 
-    // Popups (some card / 3-D Secure steps open one): load them in this same window instead.
-    win.webContents.setWindowOpenHandler(({ url: target }) => {
-      if (isWebUrl(target)) win.loadURL(target);
-      return { action: "deny" };
+    // Popups (some card / 3-D Secure steps open one): a small window of their own on top of the checkout,
+    // locked down the same way and in the same throwaway session. The checkout page stays alive underneath,
+    // so the bank's page can report back to it (window.opener). Closed with the checkout window.
+    const popupHandler = ({ url: target }) => {
+      if (!isWebUrl(target)) return { action: "deny" };
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          parent: win,
+          modal: false,
+          width: Math.min(560, width),
+          height: Math.min(760, height),
+          autoHideMenuBar: true,
+          minimizable: false,
+          fullscreenable: false,
+          title: "Dr.Lab — الدفع",
+          webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            partition: "wayl-checkout",
+            devTools: false,
+          },
+        },
+      };
+    };
+    win.webContents.setWindowOpenHandler(popupHandler);
+    win.webContents.on("did-create-window", (popup) => {
+      // Same rules inside the popup: web pages only, and a redirect to our return page ends the checkout.
+      popup.webContents.on("will-navigate", onNavigate);
+      popup.webContents.on("will-redirect", onNavigate);
+      popup.webContents.setWindowOpenHandler(popupHandler);
+      popup.on("page-title-updated", (e) => e.preventDefault());
     });
 
     win.webContents.on("did-fail-load", (e, code, desc, failedUrl, isMainFrame) => {

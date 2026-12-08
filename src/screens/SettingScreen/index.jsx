@@ -751,7 +751,7 @@ const SettingsScreen = () => {
                     </Tag>
                   </div>
 
-                  {planType && planType !== "PAID" && (
+                  {isOwner && planType && planType !== "PAID" && (
                     <>
                     <div
                       className="mt-2 rounded-xl p-4"

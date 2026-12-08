@@ -167,7 +167,7 @@ export default function RenewPlanModal() {
   const { initUser } = usePlan();
   const { appColors } = useAppTheme();
 
-  // loading | choose | unavailable | owned | starting | waiting | slow | cancelling | paid | failed | error
+  // loading | choose | unavailable | owned | ownerOnly | starting | waiting | slow | cancelling | paid | failed | error
   const [state, setState] = useState("loading");
   const [plans, setPlans] = useState([]);
   const [currentPlanId, setCurrentPlanId] = useState(null);
@@ -212,6 +212,8 @@ export default function RenewPlanModal() {
         setCurrentPlanId(data?.client?.planId ?? null);
         setCurrent(data?.client || null);
         if (data?.client?.Plan?.type === "PAID") return setState("owned");
+        // Only the lab's owner pays (the server enforces it too).
+        if (data?.canPay === false) return setState("ownerOnly");
         const current = list.find((p) => p.id === data?.client?.planId);
         setPlanId((current || list[0])?.id ?? null);
         setState(data?.enabled && list.length ? "choose" : "unavailable");
@@ -295,11 +297,15 @@ export default function RenewPlanModal() {
         auth: true,
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error);
+      if (!resp.ok) throw Object.assign(new Error(data?.error), { code: data?.code });
       // An earlier attempt went through after all: show that instead of charging again.
       if (data?.alreadyPaid) {
         const r = await check(data.reference);
-        return settled(r?.status ? r : { status: "paid" });
+        if (isFinal(r?.status)) return settled(r);
+        // Couldn't confirm it just now: don't claim it's paid — wait on it like any payment.
+        setPayment({ reference: data.reference, url: null, planId, amount: null });
+        setState("slow");
+        return;
       }
       if (!data?.url) throw new Error("no url");
       setCancelledNotice(false);
@@ -309,7 +315,15 @@ export default function RenewPlanModal() {
       poll(data.reference);
       openCheckout(data.url, data.reference);
     } catch (e) {
-      setLoadError(t("RP_StartError"));
+      // Owns the full system (bought or set meanwhile): nothing to pay — show that, and refresh the app.
+      if (e?.code === "OWNS_FULL") {
+        setState("owned");
+        initUser();
+        return;
+      }
+      if (e?.code === "OWNER_ONLY") return setState("ownerOnly");
+      // An earlier link couldn't be closed yet: a new one could be paid twice, so the server refused.
+      setLoadError(t(e?.code === "STILL_OPEN" ? "RP_StillOpen" : "RP_StartError"));
       setState("choose");
     }
   };
@@ -486,7 +500,7 @@ export default function RenewPlanModal() {
       );
     if (state === "loading" || state === "cancelling") return null;
     // Unavailable: the contact rows are the way forward, so closing is only a quiet secondary button.
-    if (state === "unavailable")
+    if (state === "unavailable" || state === "ownerOnly")
       return (
         <Button size="large" block onClick={close} style={{ height: 44, borderRadius: 12 }}>
           {t("RP_Done")}
@@ -508,21 +522,14 @@ export default function RenewPlanModal() {
 
   const paidFull = (result?.Plan?.type || paying?.type) === "PAID";
 
-  // Same rule as the server (helper/payments.js): a subscription still running gets the month added to
-  // its end date; otherwise the month starts today.
+  // The dates come from the server (the same rule it renews with): from = the running subscription's end
+  // date the month is added to, or null when the month starts today.
   const fmt = (d) => dayjs(d).format("YYYY/MM/DD");
-  const running =
-    current?.Plan?.type === "SUBSCRIPTION" &&
-    current?.expiredAt &&
-    dayjs(current.expiredAt).isAfter(dayjs());
   const stackNote =
-    selected?.type === "SUBSCRIPTION"
-      ? running
-        ? t("RP_StackNote", {
-            from: fmt(current.expiredAt),
-            to: fmt(dayjs(current.expiredAt).add(1, "month")),
-          })
-        : t("RP_StartNote", { to: fmt(dayjs().add(1, "month")) })
+    selected?.type === "SUBSCRIPTION" && selected?.until
+      ? selected.from
+        ? t("RP_StackNote", { from: fmt(selected.from), to: fmt(selected.until) })
+        : t("RP_StartNote", { to: fmt(selected.until) })
       : null;
 
   return (
@@ -583,6 +590,22 @@ export default function RenewPlanModal() {
               phone2={CONTACT.phone2}
             />
           </div>
+        </div>
+      )}
+
+      {state === "ownerOnly" && (
+        // A staff account: renewing is the owner's call — tell them who to ask.
+        <div className="text-center py-6">
+          <span
+            className="inline-grid place-items-center rounded-full"
+            style={{ width: 64, height: 64, background: `${appColors.colorPrimary}1a` }}
+          >
+            <LockOutlined style={{ fontSize: 28, color: appColors.colorPrimary }} />
+          </span>
+          <p className="mt-4 mb-0 text-[17px] font-semibold">{t("RP_OwnerOnlyTitle")}</p>
+          <p className="mt-1 mb-0 text-[14px] leading-relaxed" style={{ opacity: 0.7 }}>
+            {t("RP_OwnerOnly")}
+          </p>
         </div>
       )}
 
