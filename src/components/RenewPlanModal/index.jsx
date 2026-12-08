@@ -39,7 +39,7 @@ const { shell, ipcRenderer } = window.require("electron");
 
 // Shown when online payment is unavailable (same details as the app's other "contact us" cards).
 const CONTACT = {
-  website: "https://www.puretik.com/ar",
+  website: "https://www.puretik.com",
   email: "info@puretik.com",
   phone1: "07710553120",
   phone2: "07878111651",

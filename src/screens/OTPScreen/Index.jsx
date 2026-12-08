@@ -174,7 +174,7 @@ const OTPScreen = () => {
     <div
       className="h-screen flex items-center justify-center bg-gradient-to-r from-violet-600 to-[#ff0000]"
       style={{
-        backgroundImage: `url(${background})`,
+        backgroundImage: `linear-gradient(to bottom, rgba(18, 6, 48, 0.35) 0%, rgba(18, 6, 48, 0.12) 45%, rgba(18, 6, 48, 0) 100%), url(${background})`,
         backgroundRepeat: "no-repeat",
         backgroundSize: "cover",
         backgroundPosition: "center",

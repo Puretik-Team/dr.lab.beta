@@ -570,7 +570,7 @@ export const PureTable = ({
               content={
                 userType === "FREE" ? (
                   <PopOverContent
-                    website={"https://www.puretik.com/ar"}
+                    website={"https://www.puretik.com"}
                     email={"puretik@gmail.com"}
                     phone1={"07710553120"}
                     phone2={"07878111651"}
