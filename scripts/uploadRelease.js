@@ -6,7 +6,9 @@
  * auto-updates.
  *
  * Renames "Dr.Lab Setup {version}.exe" -> "Dr.Lab-Setup-{version}.exe" on
- * upload (spaces are unsafe in a URL electron-updater will fetch verbatim).
+ * upload (spaces are unsafe in a URL electron-updater will fetch verbatim), and
+ * writes the same name into the uploaded latest.yml: the app downloads exactly
+ * the file named there, so a mismatch is a 404 and no update.
  *
  * Required env vars: LINODE_ACCESS_KEY_ID, LINODE_SECRET_ACCESS_KEY
  * (falls back to AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY if unset).
@@ -44,9 +46,8 @@ function findInstaller() {
   return exe;
 }
 
-function uploadFile(localPath, remoteKey, contentType) {
+function uploadFile(body, remoteKey, contentType) {
   return new Promise((resolve, reject) => {
-    const body = fs.readFileSync(localPath);
     const opts = aws4.sign(
       {
         host: HOST,
@@ -98,14 +99,20 @@ async function main() {
     throw new Error(`latest.yml not found in ${OUT_DIR}. Run "npm run package:win" first.`);
   }
 
+  const latestYml = fs.readFileSync(latestYmlPath, "utf8");
+  if (!latestYml.includes(installerName)) {
+    throw new Error(`latest.yml does not mention "${installerName}". Run "npm run package:win" again.`);
+  }
+  const fixedYml = latestYml.split(installerName).join(uploadName);
+
   console.log(`Uploading release ${version} to https://${HOST}/release/${OS_KEY}/ ...`);
 
   await uploadFile(
-    path.join(OUT_DIR, installerName),
+    fs.readFileSync(path.join(OUT_DIR, installerName)),
     `release/${OS_KEY}/${uploadName}`,
     "application/x-msdownload"
   );
-  await uploadFile(latestYmlPath, `release/${OS_KEY}/latest.yml`, "text/yaml");
+  await uploadFile(Buffer.from(fixedYml), `release/${OS_KEY}/latest.yml`, "text/yaml");
 
   console.log("Done.");
 }
