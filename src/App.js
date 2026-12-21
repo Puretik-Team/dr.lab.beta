@@ -10,6 +10,7 @@ const ReportsScreen = lazy(() => import("./screens/ReportsScreen"));
 import LoginScreen from "./screens/LoginScreen";
 const SettingsScreen = lazy(() => import("./screens/SettingScreen"));
 import TitleBar from "./components/TitleBar/titleBar";
+import UpdateRequired from "./components/UpdateRequired";
 import useLogin from "./hooks/useLogin";
 import { useAppStore } from "./libs/appStore";
 // import useInitHeaderImage from "./hooks/useInitHeaderImage";
@@ -17,7 +18,7 @@ import OTPScreen from "./screens/OTPScreen/Index";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "./hooks/useAppThem";
 const DoctorsScreen = lazy(() => import("./screens/DoctorsScreen"));
-import { usePlan } from "./hooks/usePlan";
+import { usePlan, forgetPlan } from "./hooks/usePlan";
 const VisitsScreen = lazy(() => import("./screens/VisitsScreen"));
 const TemplatesScreen = lazy(() => import("./screens/TemplatesScreen"));
 const { darkAlgorithm, defaultAlgorithm } = theme;
@@ -65,6 +66,7 @@ function App() {
     // reset) the sync engine's schedule timer on every screen change,
     // starving it of the quiet period it needs to ever run a cycle.
     if (isLogin) initUser();
+    else forgetPlan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLogin]);
 
@@ -83,6 +85,7 @@ function App() {
       }}
     >
       <TitleBar />
+      <UpdateRequired />
       {!isLogin && !localStorage.getItem("verification_phone") && (
         <LoginScreen />
       )}

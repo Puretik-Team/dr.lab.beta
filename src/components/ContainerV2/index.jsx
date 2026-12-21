@@ -13,8 +13,6 @@ import {
   theme,
   Popconfirm,
   Popover,
-  Modal,
-  Button,
   Space,
 } from "antd";
 import { TbReportSearch } from "react-icons/tb";
@@ -32,15 +30,17 @@ import lightLogoName from "../../assets/light-name.png";
 import { useNavigate, useLocation } from "react-router-dom";
 import DesignGateModal from "../DesignGateModal";
 import RenewPlanModal from "../RenewPlanModal";
+import SubscriptionGate from "../SubscriptionGate";
+import LockedScreen from "../SubscriptionGate/LockedScreen";
+import { useSubscriptionGate } from "../SubscriptionGate/store";
+import { daysLeft } from "../../helper/subscription";
 import { useRenewPlan } from "../RenewPlanModal/store";
 import PopOverContent from "../../screens/SettingScreen/PopOverContent";
 import { usePlan } from "../../hooks/usePlan";
-import dayjs from "dayjs";
 import {
   CrownFilled,
   MoonFilled,
   SunFilled,
-  WarningFilled,
 } from "@ant-design/icons";
 import { signout } from "../../helper/signOut";
 import { useAppTheme } from "../../hooks/useAppThem";
@@ -55,7 +55,11 @@ const MainContainerV2 = ({ children }) => {
   const location = useLocation();
   const { t, i18n } = useTranslation(); // Use useTranslation to get the current language
   const { setIsLogin } = useAppStore();
-  const { subscriptionExpire, planType, canRenew } = usePlan();
+  const { subscription, planType, canRenew } = usePlan();
+  const { locked, dismissed, show } = useSubscriptionGate();
+  const days = daysLeft(subscription);
+  // While locked only Settings opens; every other menu item reopens the window.
+  const open = (path) => (locked ? show() : navigate(path, { replace: true }));
   const { appTheme, appColors, changeAppTheme } = useAppTheme();
 
   const {
@@ -84,16 +88,6 @@ const MainContainerV2 = ({ children }) => {
       // Other languages: default rotation
       return "rotate(180deg)";
     }
-  };
-
-  const isSubscriptionWarning = () => {
-    if (planType === "SUBSCRIPTION" && !subscriptionExpire) return true;
-    if (
-      planType === "SUBSCRIPTION" &&
-      dayjs(subscriptionExpire).isBefore(dayjs())
-    )
-      return true;
-    else return false;
   };
 
   const handleSignout = async () => {
@@ -167,30 +161,31 @@ const MainContainerV2 = ({ children }) => {
               className="bg-transparent p-[8px]"
               mode="inline"
               defaultSelectedKeys={[location?.pathname]}
+              selectedKeys={locked ? [location?.pathname] : undefined}
               items={[
                 {
                   key: "/",
                   icon: <HiOutlineHome size={20} />,
                   label: <p className="text-[15px]">{t("Home")}</p>,
-                  onClick: () => navigate("/", { replace: true }),
+                  onClick: () => open("/"),
                 },
                 {
                   key: "/visits",
                   icon: <FiFileText size={18} />,
                   label: <p className="text-[15px]">{t("Visits")}</p>,
-                  onClick: () => navigate("/visits", { replace: true }),
+                  onClick: () => open("/visits"),
                 },
                 {
                   key: "/patients",
                   icon: <MdOutlinePersonalInjury size={20} />,
                   label: <p className="text-[15px]">{t("Patients")}</p>,
-                  onClick: () => navigate("/patients", { replace: true }),
+                  onClick: () => open("/patients"),
                 },
                 {
                   key: "/doctors",
                   icon: <LiaUserNurseSolid size={20} />,
                   label: <p className="text-[15px]">{t("Doctors")}</p>,
-                  onClick: () => navigate("/doctors", { replace: true }),
+                  onClick: () => open("/doctors"),
                 },
                 {
                   key: "/tests",
@@ -198,7 +193,7 @@ const MainContainerV2 = ({ children }) => {
                     <GrDocumentTest size={16} style={{ marginRight: "2px" }} />
                   ),
                   label: <p className="text-[15px]">{t("Tests")}</p>,
-                  onClick: () => navigate("/tests", { replace: true }),
+                  onClick: () => open("/tests"),
                 },
                 // {
                 //   key: "/package",
@@ -219,13 +214,13 @@ const MainContainerV2 = ({ children }) => {
                     ) : (
                       t("Reports")
                     ),
-                  onClick: () => navigate("/reports", { replace: true }),
+                  onClick: () => open("/reports"),
                 },
                 {
                   key: "/templates",
                   icon: <LuLayoutTemplate size={18} />,
                   label: <p className="text-[15px]">{t("ReportTemplates")}</p>,
-                  onClick: () => navigate("/templates", { replace: true }),
+                  onClick: () => open("/templates"),
                 },
                 {
                   key: "/settings",
@@ -291,9 +286,9 @@ const MainContainerV2 = ({ children }) => {
           width: "100%",
         }}
       >
-        {planType === "SUBSCRIPTION" &&
-          !isSubscriptionWarning() &&
-          dayjs(subscriptionExpire).diff(dayjs(), "days") <= 3 && (
+        {!locked &&
+          days !== null &&
+          days <= 3 && (
             <Alert
               className="sticky top-0 z-10"
               message={
@@ -371,54 +366,14 @@ const MainContainerV2 = ({ children }) => {
             closable
           />
         )}
-        {children}
+        {locked && dismissed && location.pathname !== "/settings" ? (
+          <LockedScreen />
+        ) : (
+          children
+        )}
       </Content>
       <DesignGateModal />
-      <Modal
-        open={isSubscriptionWarning()}
-        closable={false}
-        centered
-        footer={null}
-      >
-        <div className="text-center pt-10">
-          <div>
-            <WarningFilled className="text-orange-400 text-[60px]" />
-          </div>
-          <b className="block mt-4 text-[16px]">
-            {t("SubscriptionAlertTitle")}
-          </b>
-          <p className="block !mt-2 text-[#a5a5a5]">
-            {t("SubscriptionAlertMsg")}{" "}
-          </p>
-          {canRenew && (
-            <Button
-              className="mt-8"
-              type="primary"
-              size="large"
-              block
-              onClick={() => useRenewPlan.getState().show()}
-            >
-              {t("RP_RenewOnline")}
-            </Button>
-          )}
-          <Popover
-            placement="top"
-            content={
-              <PopOverContent
-                website={"https://www.puretik.com"}
-                email={"info@puretik.com"}
-                phone1={"07710553120"}
-                phone2={"07878111651"}
-              />
-            }
-            trigger="click"
-          >
-            <Button className="mt-3" size="large" block>
-              {t("ContactUs")}
-            </Button>
-          </Popover>
-        </div>
-      </Modal>
+      <SubscriptionGate />
       {/* After the lock modal so it stacks above it (also has a higher zIndex). */}
       <RenewPlanModal />
     </Layout>

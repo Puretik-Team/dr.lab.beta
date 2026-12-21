@@ -1,5 +1,6 @@
 const electron = window.require("electron");
 const { ipcRenderer, shell } = electron;
+import { reportRefusal } from "../components/SubscriptionGate/store";
 
 export function send(doc) {
   return new Promise((resolve) => {
@@ -67,6 +68,7 @@ ipcRenderer.on("sync-fetch-request", async (_event, { requestId, url, options })
   try {
     const res = await fetch(url, options);
     const body = await res.text();
+    reportRefusal(res.status, body);
     ipcRenderer.send(`sync-fetch-reply-${requestId}`, {
       status: res.status,
       ok: res.ok,

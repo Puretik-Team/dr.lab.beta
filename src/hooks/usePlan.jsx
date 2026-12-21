@@ -7,6 +7,8 @@ import useInitHeaderImage from "./useInitHeaderImage";
 import { send, fireAndForget } from "../control/renderer";
 import { syncCatalogUpdates } from "../screens/TemplatesScreen/api";
 import { useEffect } from "react";
+import { keepLastAnswer } from "../helper/subscription";
+import { useSubscriptionGate } from "../components/SubscriptionGate/store";
 
 const usePlanState = create((set) => ({
   planType: null,
@@ -16,6 +18,9 @@ const usePlanState = create((set) => ({
   subscriptionExpire: null,
   // Show any renew / upgrade button? The server decides (owner of a lab without the full version).
   canRenew: false,
+  // What the server last said this account may do.
+  subscription: null,
+  setSubscription: (subscription) => set({ subscription }),
   setCanRenew: (canRenew) => set({ canRenew }),
   setPlanType: (planType) => set({ planType }),
   setPrintLimit: (printLimit) => set({ printLimit }),
@@ -23,6 +28,12 @@ const usePlanState = create((set) => ({
   setRegisterAt: (registerAt) => set({ registerAt }),
   setSubscriptionExpire: (subscriptionExpire) => set({ subscriptionExpire }),
 }));
+
+/** Signed out: the next account must not inherit this one's plan or lock. */
+export const forgetPlan = () => {
+  usePlanState.setState({ planType: null, subscription: null, subscriptionExpire: null, canRenew: false });
+  useSubscriptionGate.setState({ locked: false, dismissed: false });
+};
 
 export const usePlan = () => {
   const {
@@ -32,6 +43,8 @@ export const usePlan = () => {
     registerAt,
     subscriptionExpire,
     canRenew,
+    subscription,
+    setSubscription,
     setCanRenew,
     setPlanType,
     setPrintLimit,
@@ -52,7 +65,10 @@ export const usePlan = () => {
       });
 
       if (resp.ok) {
-        const userData = await resp.json();
+        const userData = keepLastAnswer(
+          await resp.json(),
+          JSON.parse(localStorage.getItem("lab-user") || "null")
+        );
         const newTests = userData?.testGroups;
 
         // Parse testGroups if it's a JSON string
@@ -107,8 +123,9 @@ export const usePlan = () => {
   };
 
   const updateData = (userInfo) => {
-    let { Plan, balance, whatsappMsgPrice, expiredAt, createdAt, canRenew } =
+    let { Plan, balance, whatsappMsgPrice, expiredAt, createdAt, canRenew, subscription } =
       JSON.parse(userInfo) || {};
+    setSubscription(subscription || null);
     setCanRenew(canRenew === true);
     setPlanType(Plan?.type);
     setPrintLimit(Plan?.printLimit);
@@ -129,6 +146,16 @@ export const usePlan = () => {
       localStorage.removeItem("lab-user");
       setIsLogin(false);
     }
+  };
+
+  // Only reloads the plan (no sync or header image): it runs every minute while work is locked.
+  // A failed request changes nothing.
+  const refreshPlan = async () => {
+    const userData = await getUserData();
+    if (!userData) return;
+    const userInfo = JSON.stringify(userData);
+    localStorage.setItem("lab-user", userInfo);
+    updateData(userInfo);
   };
 
   const initUser = async () => {
@@ -256,6 +283,8 @@ export const usePlan = () => {
   return {
     planType,
     canRenew,
+    subscription,
+    refreshPlan,
     printLimit,
     whatsappLimit,
     subscriptionExpire,

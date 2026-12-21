@@ -1,6 +1,7 @@
 import { jwtDecode } from "jwt-decode";
 import { useAppStore } from "./appStore";
 import { API_URL } from "../config/apiUrl";
+import { reportRefusal } from "../components/SubscriptionGate/store";
 
 export const URL = API_URL;
 
@@ -59,6 +60,9 @@ export const apiCall = async ({
       headers: myHeaders,
       body,
     });
+
+    // A clone, so callers can still read the response.
+    if (res.status === 402) reportRefusal(res.status, await res.clone().text());
 
     // Handle non-2xx responses
     // if (!res.ok) {

@@ -5,7 +5,7 @@
 require("dotenv").config();
 
 const path = require("path");
-const { app, BrowserWindow, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, net } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const express = require("express");
 const Cors = require("cors");
@@ -16,6 +16,28 @@ const log = require("electron-log");
 log.transports.file.level = "info";
 
 require("./src/control/main");
+const { API_URL } = require("./src/config/apiUrl");
+const { createForcedUpdate } = require("./src/control/forcedUpdate");
+
+// Windows only: there is no macOS release feed, so a locked Mac would have nothing to install.
+const forcedUpdate =
+  !isDev && process.platform === "win32"
+    ? createForcedUpdate({
+        version: app.getVersion(),
+        file: path.join(app.getPath("userData"), "forced-update.json"),
+        updater: autoUpdater,
+        log,
+        onChange: (state) => win?.webContents.send("forced-update", state),
+        fetchMinVersion: async () => {
+          const res = await net.fetch(`${API_URL}/app/version`, { signal: AbortSignal.timeout(10000) });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return (await res.json()).minVersion;
+        },
+      })
+    : null;
+ipcMain.handle("forced-update-state", () => forcedUpdate?.getState());
+ipcMain.on("forced-update-retry", () => forcedUpdate?.check());
+ipcMain.on("forced-update-install", () => autoUpdater.quitAndInstall());
 
 let win;
 let splash;
@@ -133,8 +155,6 @@ function createWindow() {
       
       log.info(`Current app version: ${app.getVersion()}`);
       log.info(`Checking for updates at: https://drlab.us-east-1.linodeobjects.com/release/${isMac ? "mac" : "win"}`);
-      
-      autoUpdater.checkForUpdates();
     }
 
     autoUpdater.on("checking-for-update", () => {
@@ -146,6 +166,7 @@ function createWindow() {
       log.info("Update available:", info);
       log.info(`New version: ${info.version}, Current version: ${app.getVersion()}`);
       win.webContents.send("update-available", info);
+      if (forcedUpdate?.isWanted()) return; // the "Update required" window takes over
       
       // Ask user if they want to download
       const options = {
@@ -179,6 +200,7 @@ function createWindow() {
     autoUpdater.on("update-downloaded", () => {
       log.info("Update downloaded");
       win.webContents.send("update-downloaded");
+      if (forcedUpdate?.isWanted()) return;
       const options = {
         type: "info",
         buttons: ["Restart", "Later"],
@@ -199,6 +221,10 @@ function createWindow() {
       log.error("Update error:", err);
       win.webContents.send("update-err", err);
     });
+
+    // After the listeners above, so none of their events are missed.
+    if (forcedUpdate) forcedUpdate.start();
+    else if (!isDev) autoUpdater.checkForUpdates();
   });
 
   win.on("closed", function () {

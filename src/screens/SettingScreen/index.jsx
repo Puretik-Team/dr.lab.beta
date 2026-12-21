@@ -40,6 +40,7 @@ import PrinterSelector from "./PrinterSelector";
 import { signout } from "../../helper/signOut";
 import { leaveLab } from "../../helper/leaveLab";
 import { usePlan } from "../../hooks/usePlan";
+import { useSubscriptionGate } from "../../components/SubscriptionGate/store";
 import { useAppTheme } from "../../hooks/useAppThem";
 import useInitHeaderImage from "../../hooks/useInitHeaderImage";
 import useSyncStatus from "../../hooks/useSyncStatus";
@@ -128,6 +129,7 @@ const SettingsScreen = () => {
 
   const { getPrintUsed, printLimit, subscriptionExpire, registerAt, planType, canRenew } =
     usePlan();
+  const locked = useSubscriptionGate((state) => state.locked);
 
   const { t } = useTranslation();
 
@@ -238,7 +240,9 @@ const SettingsScreen = () => {
 
         if (resp.ok) {
           let data = await resp.json();
-          localStorage.setItem("lab-user", JSON.stringify(data.updatedClient));
+          // Merged: the response has no plan, and replacing would remove the lock at the next offline start.
+          const saved = JSON.parse(localStorage.getItem("lab-user") || "{}");
+          localStorage.setItem("lab-user", JSON.stringify({ ...saved, ...data.updatedClient }));
           message.success(t("UpdateSuccess"));
           setIsUpdate(false);
 
@@ -583,7 +587,7 @@ const SettingsScreen = () => {
                         icon={<ExportOutlined />}
                         onClick={handleExportDatabase}
                         loading={exportLoading}
-                        disabled={planType === "FREE" || isAccountSynced}
+                        disabled={planType === "FREE" || isAccountSynced || locked}
                       >
                         {t("ExportToDesktop")}
                       </Button>
@@ -603,7 +607,7 @@ const SettingsScreen = () => {
                         type="primary"
                         icon={<ImportOutlined />}
                         onClick={handleImportDatabase}
-                        disabled={planType === "FREE" || isAccountSynced}
+                        disabled={planType === "FREE" || isAccountSynced || locked}
                         loading={importLoading} // Changed to importLoading
                       >
                         {t("ImportToSystem")}
