@@ -6,6 +6,7 @@ const initialState = {
   name: "",
   role: "owner",
   isOwner: true,
+  canLeaveLab: false,
   phone: "",
   username: "",
   labName: "",
@@ -37,6 +38,8 @@ export default function useCurrentUser() {
           name: currentUser?.name ?? data.name ?? "",
           role: currentUser?.role ?? "owner",
           isOwner: !currentUser || currentUser.role === "owner",
+          // The API decides; an older one doesn't say, so fall back to the role.
+          canLeaveLab: data.canLeaveLab ?? (!!currentUser && currentUser.role !== "owner"),
           phone: data.phone ?? "",
           username: currentUser?.username ?? data.username ?? "",
           labName: data.labName ?? "",

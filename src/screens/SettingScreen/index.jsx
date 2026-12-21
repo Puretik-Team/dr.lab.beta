@@ -45,6 +45,7 @@ import useInitHeaderImage from "../../hooks/useInitHeaderImage";
 import useSyncStatus from "../../hooks/useSyncStatus";
 import useLabUsers from "../../hooks/useLabUsers";
 import useCurrentUser from "../../hooks/useCurrentUser";
+import LabUsersList from "../../components/LabUsersList";
 
 const SettingsScreen = () => {
   // const [imagePath, setImagePath] = useState(null);
@@ -82,6 +83,7 @@ const SettingsScreen = () => {
   const { users: labUsers, loading: labUsersLoading } = useLabUsers();
   const {
     isOwner,
+    canLeaveLab,
     name: profileName,
     phone: profilePhone,
     username: profileUsername,
@@ -613,93 +615,46 @@ const SettingsScreen = () => {
 
               <div className="mt-[16px]">
                 <p className="pl-[4px] opacity-60">{t("LabUsers")}</p>
-
-                <div
-                  className="rounded-lg border mt-[8px]"
-                  style={{ borderColor: appColors.colorBorder }}
-                >
-                  {labUsersLoading ? (
-                    <div className="p-[24px] text-sm text-gray-500">
-                      {t("Loading")}
-                    </div>
-                  ) : labUsers.length === 0 ? (
-                    <div className="p-[24px] text-sm text-gray-500">
-                      {t("NoLabUsers")}
-                    </div>
-                  ) : (
-                    labUsers.map((labUser, index) => (
-                      <div
-                        key={labUser.id}
-                        className={`flex justify-between items-center p-[24px] ${
-                          index !== labUsers.length - 1 ? "border-b" : ""
-                        }`}
-                        style={{ borderColor: appColors.colorBorder }}
-                      >
-                        <div className="flex items-center gap-3">
-                          <Avatar icon={<UserOutlined />} />
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <b className="text-[14px]">{labUser.name}</b>
-                              {labUser.phone === user?.phone && (
-                                <Tag className="m-0">{t("You")}</Tag>
-                              )}
-                            </div>
-                            <span className="text-[13px] text-[#A5A5A5]">
-                              {labUser.phone}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-[13px] text-gray-500">
-                            {labUser.lastActive
-                              ? dayjs(labUser.lastActive).format("YYYY MMM, DD")
-                              : "—"}
-                          </span>
-                          <Tag
-                            color={labUser.role === "owner" ? "gold" : "blue"}
-                            className="m-0"
-                          >
-                            {labUser.role === "owner"
-                              ? t("Owner")
-                              : t("Operator")}
-                          </Tag>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
+                <LabUsersList
+                  users={labUsers}
+                  loading={labUsersLoading}
+                  currentPhone={user?.phone}
+                  colors={appColors}
+                />
               </div>
 
-              <div className="mt-[16px]">
-                <p className="pl-[4px] opacity-60">{t("DangerZone")}</p>
+              {canLeaveLab && (
+                <div className="mt-[16px]">
+                  <p className="pl-[4px] opacity-60">{t("DangerZone")}</p>
 
-                <div
-                  className="rounded-lg border mt-[8px] p-[24px]"
-                  style={{ borderColor: appColors.userWarning || "#ff4d4f" }}
-                >
-                  <div className="flex justify-between items-start gap-6">
-                    <div>
-                      <b className="text-[14px]">{t("LeaveLab")}</b>
-                      <p className="mt-2 text-sm text-gray-500">
-                        {t("LeaveLabDescription")}
-                      </p>
-                    </div>
-                    <Tooltip
-                      title={!isOnline ? t("OfflineActionDisabled") : ""}
-                    >
-                      <Button
-                        danger
-                        className="shrink-0"
-                        disabled={!isOnline}
-                        onClick={handleLeaveLab}
-                        loading={leaveLabLoading}
+                  <div
+                    className="rounded-lg border mt-[8px] p-[24px]"
+                    style={{ borderColor: appColors.userWarning || "#ff4d4f" }}
+                  >
+                    <div className="flex justify-between items-start gap-6">
+                      <div>
+                        <b className="text-[14px]">{t("LeaveLab")}</b>
+                        <p className="mt-2 text-sm text-gray-500">
+                          {t("LeaveLabDescription")}
+                        </p>
+                      </div>
+                      <Tooltip
+                        title={!isOnline ? t("OfflineActionDisabled") : ""}
                       >
-                        {t("LeaveLab")}
-                      </Button>
-                    </Tooltip>
+                        <Button
+                          danger
+                          className="shrink-0"
+                          disabled={!isOnline}
+                          onClick={handleLeaveLab}
+                          loading={leaveLabLoading}
+                        >
+                          {t("LeaveLab")}
+                        </Button>
+                      </Tooltip>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </section>
           </Col>
           <Col span={12}>
