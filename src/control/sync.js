@@ -1,5 +1,5 @@
 const { ipcMain } = require("electron");
-const { LabDB, setGlobalSyncEnabled } = require("./db");
+const { LabDB, setGlobalSyncEnabled, LAST_BUILT_IN_TEST_ID } = require("./db");
 const log = require("electron-log");
 const { API_URL } = require("../config/apiUrl");
 
@@ -33,9 +33,27 @@ const TABLES = [
     fks: { patientUuid: ["patients", "patient_id"], doctorUuid: ["doctors", "doctor_id"] },
   },
   {
-    // Per-test line items for visit_v2. test_id is synced as a plain field
-    // (not resolved via uuid) because tests_catalog is server-seeded and
-    // identical across every install — see SYNCED_TABLES comment in db.js.
+    // Only the tests a lab added itself have a uuid, so only those are sent.
+    name: "tests_catalog",
+    remote: "custom_tests",
+    fields: [
+      "code",
+      "type",
+      "name_en",
+      "name_ar",
+      "sample_type",
+      "unit",
+      "ref_text",
+      "meta_json",
+      "price_iqd",
+      "is_active",
+      "version",
+    ],
+  },
+  {
+    // Per-test line items for visit_v2. test_id is the same on every PC for
+    // built-in tests only; for the lab's own tests testUuid is sent as well
+    // (see localTestId).
     name: "visit_item_v2",
     fields: [
       "test_id",
@@ -227,8 +245,11 @@ class SyncEngine {
       this.emitStatus({ state: "unauthorized", error: body.error });
       throw new Error(`sync unauthorized: ${body.error || result.status}`);
     }
-    if (!result.ok)
-      throw new Error(`sync ${pathname} failed: ${result.status} ${body.error || ""}`);
+    if (!result.ok) {
+      const error = new Error(`sync ${pathname} failed: ${result.status} ${body.error || ""}`);
+      error.unknownTable = result.status === 400 && body.error === "Unknown table";
+      throw error;
+    }
     return body;
   }
 
@@ -247,9 +268,10 @@ class SyncEngine {
     this.progress = pushTotal > 0 ? { done: 0, total: pushTotal } : null;
     this.emitStatus({ state: "syncing", progress: this.progress });
     try {
-      for (const table of TABLES) await this.pushTable(db, table, pushTotal);
+      for (const table of TABLES) await this.skipIfUnknown(table, this.pushTable(db, table, pushTotal));
       this.progress = null;
-      for (const table of TABLES) await this.pullTable(db, table);
+      for (const table of TABLES) await this.skipIfUnknown(table, this.pullTable(db, table));
+      this.retryWaitingItems(db);
       this.failures = 0;
       this.emitStatus({ state: "idle", progress: null });
       // A write landed mid-cycle and was missed by this cycle's snapshot —
@@ -264,6 +286,16 @@ class SyncEngine {
       if (this.enabled) this.schedule(backoff);
     } finally {
       this.running = false;
+    }
+  }
+
+  // A server without custom tests yet must not stop the rest from syncing.
+  async skipIfUnknown(table, work) {
+    try {
+      await work;
+    } catch (error) {
+      if (!table.remote || !error.unknownTable) throw error;
+      log.warn(`[SYNC] the server does not know ${table.remote} yet, skipped`);
     }
   }
 
@@ -296,12 +328,13 @@ class SyncEngine {
         for (const [fkField, [parentTable, localCol]] of Object.entries(table.fks || {})) {
           out[fkField] = this.uuidFor(db, parentTable, row[localCol]);
         }
+        if (table.name === "visit_item_v2") out.testUuid = this.uuidFor(db, "tests_catalog", row.test_id);
         return out;
       });
 
       const result = await this.api("/sync/push", {
         method: "POST",
-        body: JSON.stringify({ table: table.name, rows: payload }),
+        body: JSON.stringify({ table: table.remote || table.name, rows: payload }),
       });
 
       // Clear dirty only if the row wasn't edited again mid-flight.
@@ -338,7 +371,7 @@ class SyncEngine {
     for (;;) {
       const since = getCursor.get(table.name)?.serverCursor || "";
       const result = await this.api(
-        `/sync/pull?table=${table.name}&since=${encodeURIComponent(since)}&limit=${BATCH}`
+        `/sync/pull?table=${table.remote || table.name}&since=${encodeURIComponent(since)}&limit=${BATCH}`
       );
       const rows = result.rows || [];
       if (rows.length === 0) return;
@@ -353,7 +386,100 @@ class SyncEngine {
     }
   }
 
+  // The id on this PC of the test a received visit item uses, or null when this PC does not have it yet.
+  localTestId(db, row) {
+    if (row.testUuid) return this.customTest(db, row.testUuid)?.id ?? null;
+    const test = db.prepare(`SELECT id, uuid, code FROM tests_catalog WHERE id = ?`).get(row.test_id);
+    if (test && (!test.uuid || test.code === row.code)) return test.id;
+    // Sent by an app version without testUuid: the same number can be another test here, the code can not.
+    const sameCode = db.prepare(`SELECT id FROM tests_catalog WHERE code = ?`).get(row.code);
+    if (sameCode) return sameCode.id;
+    if (test || !(row.test_id <= LAST_BUILT_IN_TEST_ID)) return null;
+    // A built-in test that was deleted on this PC: bring it back hidden, so the visit keeps it.
+    return db
+      .prepare(
+        `INSERT INTO tests_catalog (id, code, type, name_en, name_ar, sample_type, unit, ref_text, meta_json,
+                                    price_iqd, deletedAt, created_at)
+         VALUES (@test_id, @code, @type, @name_en, @name_ar, @sample_type, @unit, @ref_text,
+                 COALESCE(@meta_json, '{}'), COALESCE(@price_iqd, 0), datetime('now'),
+                 COALESCE((SELECT MIN(created_at) FROM tests_catalog), datetime('now')))`
+      )
+      .run({
+        test_id: row.test_id,
+        code: row.code,
+        type: row.type,
+        name_en: row.name_en,
+        name_ar: row.name_ar ?? null,
+        sample_type: row.sample_type ?? null,
+        unit: row.unit ?? null,
+        ref_text: row.ref_text ?? null,
+        meta_json: row.meta_json ?? null,
+        price_iqd: row.price_iqd ?? null,
+      }).lastInsertRowid;
+  }
+
+  customTest(db, uuid) {
+    return db
+      .prepare(
+        `SELECT id, uuid, updatedAt FROM tests_catalog
+         WHERE uuid = @uuid OR id = (SELECT test_id FROM sync_test_alias WHERE uuid = @uuid)
+         ORDER BY uuid = @uuid DESC LIMIT 1`
+      )
+      .get({ uuid });
+  }
+
+  // A test the lab added on another PC. `code` is unique per PC, so two PCs can have used the same one.
+  applyPulledTest(db, table, row) {
+    let local = this.customTest(db, row.uuid);
+    if (!local) {
+      if (row.deletedAt) return;
+      const same = db
+        .prepare(
+          `SELECT id, uuid, updatedAt FROM tests_catalog
+           WHERE code = ? AND name_en = ? AND uuid IS NOT NULL AND deletedAt IS NULL`
+        )
+        .get(row.code, row.name_en);
+      if (same) {
+        // Both PCs added the same test before syncing: keep one, and know it by both uuids.
+        db.prepare(`INSERT OR REPLACE INTO sync_test_alias (uuid, test_id) VALUES (?, ?)`).run(row.uuid, same.id);
+        local = same;
+      }
+    }
+    const updatedAt = isoToSqlite(row.updatedAt);
+    if (local && local.updatedAt >= updatedAt) return;
+
+    const values = { updatedAt, deletedAt: isoToSqlite(row.deletedAt), syncedAt: isoToSqlite(new Date()) };
+    for (const f of table.fields) values[f] = row[f] ?? null;
+    const taken = db.prepare(`SELECT 1 FROM tests_catalog WHERE code = ? AND id IS NOT ?`).get(row.code, local?.id ?? null);
+    if (taken) values.code = `${row.code}-${row.uuid.slice(0, 8)}`;
+
+    const cols = Object.keys(values);
+    if (!local) {
+      db.prepare(
+        `INSERT INTO tests_catalog (uuid, dirty, ${cols.join(", ")}) VALUES (?, 0, ${cols.map(() => "?").join(", ")})`
+      ).run(row.uuid, ...cols.map((c) => values[c]));
+      return;
+    }
+    // Our own copy of a test known by another uuid may still have to be sent, so it stays dirty.
+    const dirty = local.uuid === row.uuid ? ", dirty = 0" : "";
+    db.prepare(`UPDATE tests_catalog SET ${cols.map((c) => `${c} = ?`).join(", ")}${dirty} WHERE id = ?`).run(
+      ...cols.map((c) => values[c]),
+      local.id
+    );
+  }
+
+  // Visit items that arrived before the test they use.
+  retryWaitingItems(db) {
+    const table = TABLES.find((t) => t.name === "visit_item_v2");
+    const waiting = db.prepare(`SELECT row_json FROM sync_waiting_items`).all();
+    if (waiting.length === 0) return;
+    db.transaction(() => {
+      for (const { row_json } of waiting) this.applyPulledRow(db, table, JSON.parse(row_json));
+    })();
+  }
+
   applyPulledRow(db, table, row) {
+    if (table.name === "tests_catalog") return this.applyPulledTest(db, table, row);
     const local = db
       .prepare(`SELECT id, updatedAt, dirty FROM ${table.name} WHERE uuid = ?`)
       .get(row.uuid);
@@ -374,6 +500,18 @@ class SyncEngine {
         return;
       }
       values[localCol] = parentId;
+    }
+    if (table.name === "visit_item_v2") {
+      db.prepare(`DELETE FROM sync_waiting_items WHERE uuid = ?`).run(row.uuid);
+      const testId = this.localTestId(db, row);
+      if (testId != null) values.test_id = testId;
+      else if (local) delete values.test_id; // keep the test it already has here
+      else {
+        // Put only this item aside; the rest of the page goes on.
+        if (!row.deletedAt)
+          db.prepare(`INSERT INTO sync_waiting_items (uuid, row_json) VALUES (?, ?)`).run(row.uuid, JSON.stringify(row));
+        return;
+      }
     }
 
     if (!local) {

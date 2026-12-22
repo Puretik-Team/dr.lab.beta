@@ -6,8 +6,9 @@ const dayjs = require("dayjs");
 const crypto = require("crypto");
 const log = require("electron-log");
 
-// Tables that participate in multi-PC sync. tests_catalog is excluded —
-// it is server-seeded and never edited per-lab.
+// Tables that participate in multi-PC sync. tests_catalog is handled apart
+// (checkAndAddCustomTestSync): only the tests a lab added itself are synced,
+// the built-in ones ship with the app.
 const SYNCED_TABLES = [
   "patients",
   "doctors",
@@ -20,6 +21,9 @@ const SYNCED_TABLES = [
   "visit_v2",
   "visit_item_v2",
 ];
+
+// seed.sql fills an empty tests_catalog, so built-in tests have these ids on every PC.
+const LAST_BUILT_IN_TEST_ID = 70;
 
 // main.js constructs a fresh LabDB per IPC message, so the sync flag must
 // live at module level to survive across instances.
@@ -109,6 +113,7 @@ class LabDB {
       this.initTestsFromJSON();
       this.migrateVisitsTableWithDoctorForeignKey();
       await this.checkAndAddSyncColumns();
+      this.checkAndAddCustomTestSync();
       this.checkAndAddReportTemplatesTable();
       this.checkAndAddCatalogTemplatesTable();
       console.log(
@@ -410,6 +415,7 @@ class LabDB {
         t.name_en as title
       FROM tests_catalog t
       JOIN wanted w ON w.id = t.id
+      WHERE t.deletedAt IS NULL
       ORDER BY w.ord
     `;
 
@@ -939,6 +945,58 @@ class LabDB {
     }
   }
 
+  // Multi-PC sync of the tests a lab added itself. Those get a uuid, the same on every PC; their id is not.
+  // Built-in tests keep uuid NULL and are never sent.
+  checkAndAddCustomTestSync() {
+    try {
+      this.db.transaction(() => {
+        const columns = new Set(
+          this.db.prepare(`PRAGMA table_info(tests_catalog)`).all().map((c) => c.name)
+        );
+        for (const [name, type] of [
+          ["uuid", "TEXT"],
+          ["dirty", "INTEGER DEFAULT 0"],
+          ["syncedAt", "TEXT"],
+          ["deletedAt", "TEXT"],
+          ["updatedAt", "TEXT"],
+        ]) {
+          if (!columns.has(name)) this.db.exec(`ALTER TABLE tests_catalog ADD COLUMN ${name} ${type}`);
+        }
+        this.db.exec(`
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_tests_catalog_uuid ON tests_catalog(uuid);
+          -- Two PCs may have added the same test before they synced: the other PC's uuid for our row.
+          CREATE TABLE IF NOT EXISTS sync_test_alias(uuid TEXT PRIMARY KEY, test_id INTEGER NOT NULL);
+          -- Visit items received before the test they use. Tried again on every sync.
+          CREATE TABLE IF NOT EXISTS sync_waiting_items(uuid TEXT PRIMARY KEY, row_json TEXT NOT NULL);
+        `);
+
+        // Ids are reused after a delete, so a test added long after the built-in ones is a custom one too.
+        const custom = this.db
+          .prepare(
+            `SELECT id, code FROM tests_catalog
+             WHERE uuid IS NULL AND (id > ? OR julianday(created_at) >
+               (SELECT julianday(MIN(created_at)) FROM tests_catalog) + 1.0 / 24)`
+          )
+          .all(LAST_BUILT_IN_TEST_ID);
+        for (const { id, code } of custom) {
+          this.db
+            .prepare(
+              `UPDATE tests_catalog
+               SET uuid = ?, dirty = 1, updatedAt = COALESCE(updated_at, datetime('now')) WHERE id = ?`
+            )
+            .run(crypto.randomUUID(), id);
+          // Send again the visits that use it, now with its uuid. updatedAt stays: the results did not change.
+          this.db
+            .prepare(`UPDATE visit_item_v2 SET dirty = 1 WHERE test_id = ? AND code = ? AND deletedAt IS NULL`)
+            .run(id, code);
+        }
+      })();
+    } catch (error) {
+      // Non-fatal, like checkAndAddSyncColumns: the app must keep working.
+      log.error("[LabDB] Could not prepare custom tests for sync:", error.message);
+    }
+  }
+
   async initTestsFromJSON() {
     try {
       const testCountStet = this.db.prepare(`
@@ -1219,9 +1277,9 @@ class LabDB {
     INSERT INTO tests_catalog (
       code, type, name_en, name_ar,
       sample_type, unit, ref_text,
-      meta_json, price_iqd, is_active, version
+      meta_json, price_iqd, is_active, version, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `);
 
     const info = stmt.run(
@@ -1239,13 +1297,30 @@ class LabDB {
       version
     );
 
+    this.markDirty("tests_catalog", info.lastInsertRowid);
     return { id: info.lastInsertRowid };
+  }
+
+  // After an edit: only the lab's own tests are synced, never the built-in ones.
+  markCustomTestDirty(id) {
+    const test = this.db.prepare(`SELECT uuid FROM tests_catalog WHERE id = ?`).get(id);
+    if (test?.uuid) this.markDirty("tests_catalog", id);
   }
 
   async deleteTest(id) {
     if (this.syncEnabled) {
-      const deleted = this.softDelete("tests", id);
-      return { success: deleted > 0 };
+      // Hidden, not removed: old visits point to it and other PCs must hear about it. Its code is freed for
+      // a new test. A built-in test has no uuid, so it is hidden on this PC only.
+      const info = this.db
+        .prepare(
+          `UPDATE tests_catalog
+           SET deletedAt = datetime('now'), updatedAt = datetime('now'),
+               code = code || '#' || id, dirty = uuid IS NOT NULL
+           WHERE id = ? AND deletedAt IS NULL`
+        )
+        .run(id);
+      if (info.changes > 0) this.kickSync();
+      return { success: info.changes > 0 };
     }
 
     const stmt = await this.db.prepare(`
@@ -1311,7 +1386,7 @@ class LabDB {
       return { success: true, changes: 0 };
     }
 
-    sets.push("updated_at = CURRENT_TIMESTAMP");
+    sets.push("updated_at = CURRENT_TIMESTAMP", "updatedAt = datetime('now')");
 
     const sql = `
     UPDATE tests_catalog
@@ -1322,6 +1397,7 @@ class LabDB {
 
     const stmt = this.db.prepare(sql);
     const info = stmt.run(...params);
+    this.markCustomTestDirty(id);
     return { success: info.changes > 0, changes: info.changes };
   }
 
@@ -1354,10 +1430,11 @@ class LabDB {
     // 3) نفّذ التحديث
     const stmt = this.db.prepare(`
     UPDATE tests_catalog
-    SET meta_json = ?, updated_at = CURRENT_TIMESTAMP
+    SET meta_json = ?, updated_at = CURRENT_TIMESTAMP, updatedAt = datetime('now')
     WHERE id = ?
   `);
     const info = stmt.run(jsonString, id);
+    this.markCustomTestDirty(id);
 
     return { success: info.changes > 0, changes: info.changes };
   }
@@ -1367,9 +1444,9 @@ class LabDB {
       const countStmt = this.db.prepare(`
       SELECT COUNT(*) as total
       FROM tests_catalog
-      WHERE code LIKE ?
+      WHERE deletedAt IS NULL AND (code LIKE ?
          OR name_en LIKE ?
-         OR name_ar LIKE ?
+         OR name_ar LIKE ?)
     `);
 
       const countResult = countStmt.get(`%${q}%`, `%${q}%`, `%${q}%`);
@@ -1379,9 +1456,9 @@ class LabDB {
       SELECT id, code, type, name_en, name_ar, sample_type, unit,
              ref_text, meta_json, price_iqd, is_active, version, created_at, updated_at
       FROM tests_catalog
-      WHERE code LIKE ?
+      WHERE deletedAt IS NULL AND (code LIKE ?
          OR name_en LIKE ?
-         OR name_ar LIKE ?
+         OR name_ar LIKE ?)
       ORDER BY created_at DESC
       LIMIT ? OFFSET ?
     `);
@@ -1400,9 +1477,9 @@ class LabDB {
       const countStmt = this.db.prepare(`
       SELECT COUNT(*) as total
       FROM tests_catalog
-      WHERE code LIKE ?
+      WHERE deletedAt IS NULL AND (code LIKE ?
          OR name_en LIKE ?
-         OR name_ar LIKE ?
+         OR name_ar LIKE ?)
     `);
 
       const countResult = countStmt.get(`%${q}%`, `%${q}%`, `%${q}%`);
@@ -1411,9 +1488,9 @@ class LabDB {
       const stmt = this.db.prepare(`
       SELECT id, type, code, name_en, name_ar, price_iqd, created_at
       FROM tests_catalog
-      WHERE code LIKE ?
+      WHERE deletedAt IS NULL AND (code LIKE ?
          OR name_en LIKE ?
-         OR name_ar LIKE ?
+         OR name_ar LIKE ?)
       ORDER BY created_at DESC
       LIMIT ? OFFSET ?
     `);
@@ -3059,4 +3136,4 @@ class LabDB {
   }
 }
 
-module.exports = { LabDB, SYNCED_TABLES, setGlobalSyncEnabled };
+module.exports = { LabDB, SYNCED_TABLES, setGlobalSyncEnabled, LAST_BUILT_IN_TEST_ID };

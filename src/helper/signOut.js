@@ -1,22 +1,36 @@
 import { apiCall } from "../libs/api";
+import { message } from "antd";
+import i18n from "i18next";
 import { send } from "../control/renderer";
 
-// Signing out is a local action (clear the token, drop the session) and
-// must always succeed — an expired token or unreachable server used to
-// throw inside apiCall() and leave the user stuck logged in with no way
-// back to the login screen. The server call is now best-effort only: we
-// still tell the server so it can revoke the token, but a failure there
-// (offline, expired token, timeout) never blocks the local sign-out.
+// In a synced lab this PC takes one of the lab's places, and signing out frees it on the server. Without
+// the server the place would stay taken and the user could not sign in on another PC.
+const takesAPlace = () => {
+  try {
+    return JSON.parse(localStorage.getItem("lab-user"))?.syncEnabled === true;
+  } catch {
+    return false;
+  }
+};
+
+// Signing out must never leave the user stuck: an answer from the server, or an expired session (apiCall
+// has removed the token by then), signs out here. Only a synced lab that can't reach the server has to wait.
 export const signout = async (setSignoutLoading, setIsLogin, navigate) => {
   setSignoutLoading(true);
   try {
-    await apiCall({
+    const resp = await apiCall({
       pathname: `/app/logout`,
       method: "POST",
       auth: true,
       isFormData: false,
     });
+    if (resp.status >= 500) throw new Error(`Server logout failed: ${resp.status}`);
   } catch (error) {
+    if (takesAPlace() && localStorage.getItem("lab_token")) {
+      setSignoutLoading(false);
+      message.warning(i18n.t("OfflineActionDisabled"));
+      return;
+    }
     console.log("Server logout failed (signing out locally anyway):", error);
   }
 
