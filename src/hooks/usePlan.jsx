@@ -68,8 +68,11 @@ export const usePlan = () => {
       });
 
       if (resp.ok) {
+        const { token, ...answer } = await resp.json();
+        // A new session that can sync, for example right after paying: keep it instead of the old one.
+        if (token) localStorage.setItem("lab_token", token);
         const userData = keepLastAnswer(
-          await resp.json(),
+          answer,
           JSON.parse(localStorage.getItem("lab-user") || "null")
         );
         const newTests = userData?.testGroups;
@@ -174,6 +177,7 @@ export const usePlan = () => {
 
     if (userToken) {
       let resp = await getUserData();
+      userToken = localStorage.getItem("lab_token"); // the server may have sent a new session
       if (resp) {
         userInfo = JSON.stringify(resp);
         localStorage.setItem("lab-user", userInfo);
