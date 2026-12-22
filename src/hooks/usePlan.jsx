@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import { jwtDecode } from "jwt-decode";
 import { apiCall, URL, isLegacyToken } from "../libs/api";
 import { useAppStore } from "../libs/appStore";
 import { message } from "antd";
@@ -9,6 +10,7 @@ import { syncCatalogUpdates } from "../screens/TemplatesScreen/api";
 import { useEffect } from "react";
 import { keepLastAnswer } from "../helper/subscription";
 import { useSubscriptionGate } from "../components/SubscriptionGate/store";
+import { useSwitchLab } from "../components/SwitchLab/store";
 
 const usePlanState = create((set) => ({
   planType: null,
@@ -33,6 +35,7 @@ const usePlanState = create((set) => ({
 export const forgetPlan = () => {
   usePlanState.setState({ planType: null, subscription: null, subscriptionExpire: null, canRenew: false });
   useSubscriptionGate.setState({ locked: false, dismissed: false });
+  useSwitchLab.setState({ otherLab: undefined });
 };
 
 export const usePlan = () => {
@@ -176,6 +179,14 @@ export const usePlan = () => {
         localStorage.setItem("lab-user", userInfo);
       }
       if (userInfo) updateData(userInfo);
+
+      // Before anything syncs or any work screen opens: is the data on this PC this lab's?
+      const claim = await send({ query: "claimLab", clientId: jwtDecode(userToken).clientId });
+      if (claim.allowed === false) {
+        useSwitchLab.setState({ otherLab: claim });
+        return;
+      }
+      useSwitchLab.setState({ otherLab: null });
 
       // Arm or disarm multi-PC sync in the main process based on the
       // account's server-side flag. Off (or missing) = app behaves exactly

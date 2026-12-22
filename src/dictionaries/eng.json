@@ -581,5 +581,10 @@
   "RP_PaidUntil": "Your subscription ends on {{date}}",
   "RP_CancelFailed": "Couldn't cancel the payment. Check your internet connection and try again.",
   "RP_Cancelling": "Cancelling the payment…",
-  "RP_Cancelled": "Payment cancelled — nothing was charged."
+  "RP_Cancelled": "Payment cancelled — nothing was charged.",
+  "SL_Title": "Delete the previous lab's data to continue",
+  "SL_Msg": "This PC holds another lab's data (Patients: {{patients}} · Visits: {{visits}}). To work in this lab, delete it from this PC first.",
+  "SL_Unsent": "{{count}} of these patients and visits were never uploaded. Once deleted, they can't be recovered.",
+  "SL_Agree": "I understand that this deletes the previous lab's data from this PC",
+  "SL_Delete": "Delete the data and continue"
 }

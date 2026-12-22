@@ -11,6 +11,8 @@ import LoginScreen from "./screens/LoginScreen";
 const SettingsScreen = lazy(() => import("./screens/SettingScreen"));
 import TitleBar from "./components/TitleBar/titleBar";
 import UpdateRequired from "./components/UpdateRequired";
+import SwitchLab from "./components/SwitchLab";
+import { useSwitchLab } from "./components/SwitchLab/store";
 import useLogin from "./hooks/useLogin";
 import { useAppStore } from "./libs/appStore";
 // import useInitHeaderImage from "./hooks/useInitHeaderImage";
@@ -29,6 +31,7 @@ function App() {
   const { isLogin, setIsOnline } = useAppStore();
   const { appTheme, appColors } = useAppTheme();
   const { initUser } = usePlan();
+  const otherLab = useSwitchLab((state) => state.otherLab);
   const { i18n } = useTranslation();
 
   useLogin();
@@ -90,7 +93,9 @@ function App() {
         <LoginScreen />
       )}
       {!isLogin && localStorage.getItem("verification_phone") && <OTPScreen />}
-      {isLogin && (
+      {isLogin && otherLab === undefined && <Spin size="large" className="block mx-auto mt-24" />}
+      {isLogin && otherLab && <SwitchLab />}
+      {isLogin && otherLab === null && (
         <MainContainerV2>
           {/* Screens load on first visit instead of all at startup. */}
           <Suspense fallback={<Spin size="large" className="block mx-auto mt-24" />}>

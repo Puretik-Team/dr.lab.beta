@@ -25,6 +25,7 @@ export function send(doc) {
         "getTopTests",
         "editMetaJson",
         "setSyncConfig",
+        "claimLab",
         "getReportTemplates",
         "getReportTemplate",
         "saveReportTemplate",

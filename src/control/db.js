@@ -99,7 +99,7 @@ class LabDB {
   async init() {
     try {
       await this.handlePendingWipe();
-      await this.handlePendingImport();
+      const imported = await this.handlePendingImport();
       this.db = new Database(this.dbPath, {
         // verbose: console.log,
       });
@@ -114,6 +114,7 @@ class LabDB {
       this.migrateVisitsTableWithDoctorForeignKey();
       await this.checkAndAddSyncColumns();
       this.checkAndAddCustomTestSync();
+      this.checkAndAddLabOwner(imported);
       this.checkAndAddReportTemplatesTable();
       this.checkAndAddCatalogTemplatesTable();
       console.log(
@@ -943,6 +944,39 @@ class LabDB {
       // even if sync preparation fails. Sync simply stays disabled.
       console.error("Error adding sync columns (sync will stay disabled):", error);
     }
+  }
+
+  // Which lab the data on this PC belongs to. An imported backup belongs to whoever imported it.
+  checkAndAddLabOwner(imported) {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS lab_owner(id INTEGER PRIMARY KEY CHECK (id = 1), clientId INTEGER NOT NULL)`);
+    if (imported) this.db.exec(`DELETE FROM lab_owner`);
+  }
+
+  /**
+   * Called after every sign-in, before anything syncs. A PC holds the data of one lab: another lab may use it
+   * only once that data is gone. Returns { allowed } or { allowed: false, patients, visits, unsent }.
+   */
+  claimLab(clientId) {
+    if (!Number.isInteger(clientId)) throw new Error("claimLab needs a lab id");
+    const owner = this.db.prepare(`SELECT clientId FROM lab_owner`).get()?.clientId;
+    if (owner === clientId) return { allowed: true };
+
+    const count = (sql) => this.db.prepare(`SELECT COUNT(*) c FROM ${sql}`).get().c;
+    if (owner !== undefined) {
+      const patients = count(`patients WHERE deletedAt IS NULL`);
+      const visits = count(`visit_v2 WHERE deletedAt IS NULL`);
+      const others = count(`doctors`) + count(`packages`) + count(`tests_catalog WHERE uuid IS NOT NULL`);
+      if (patients + visits + others > 0) {
+        const unsent = count(`patients WHERE dirty = 1`) + count(`visit_v2 WHERE dirty = 1`);
+        return { allowed: false, patients, visits, unsent };
+      }
+    }
+    this.db.transaction(() => {
+      // Nothing was kept from another lab, so download this one from the start.
+      if (owner !== undefined) this.db.exec(`DELETE FROM sync_state; DELETE FROM sync_waiting_items; DELETE FROM sync_test_alias;`);
+      this.db.prepare(`INSERT OR REPLACE INTO lab_owner (id, clientId) VALUES (1, ?)`).run(clientId);
+    })();
+    return { allowed: true };
   }
 
   // Multi-PC sync of the tests a lab added itself. Those get a uuid, the same on every PC; their id is not.

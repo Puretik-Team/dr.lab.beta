@@ -171,6 +171,16 @@ ipcMain.on("asynchronous-message", async (event, arg) => {
       break;
     }
 
+    case "claimLab": {
+      try {
+        event.reply("asynchronous-reply-claimLab", labDB.claimLab(arg.clientId));
+      } catch (error) {
+        log.error("[LabDB] claimLab failed:", error.message);
+        event.reply("asynchronous-reply-claimLab", { error: error.message });
+      }
+      break;
+    }
+
     case "getSyncStatus": {
       event.reply("asynchronous-reply", syncEngine.getStatus());
       break;
